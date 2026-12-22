@@ -17,7 +17,8 @@ shows up nowhere else: no notification, no icon in the status bar.
 - **Finds songs by itself**, with the screen off, and shows them on the Always On Display and the lock screen. Tap the
   song on the lock screen for its cover, a heart and your music app.
 - **Knows about 70,000 songs without a connection**: the 20,000 best known in the world, which come with the app, and what
-  people listen to in your country, which it downloads. You can add up to four more countries from a list of 18.
+  people listen to in your country, which it downloads on Wi-Fi (about 50 MB). You can add up to four more countries from
+  a list of 18. No download uses mobile data unless you say so.
 - **Looks up everything else online**, if you let it. Songs heard without a connection are looked up later.
 - **Tap to see what's playing** from the app, the lock screen, the Quick Settings tile, the widget or the launcher
   shortcut.

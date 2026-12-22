@@ -27,7 +27,10 @@ class DownloadTest {
     private val ranges = CopyOnWriteArrayList<String?>()
     private val base get() = "http://127.0.0.1:${server.address.port}"
     /** Only this server counts as known, and only for paths that do not say otherwise. */
-    private val download = Download { a -> a.takeIf { it.startsWith("$base/") && "forbidden" !in it } }
+    private val vet = { a: String -> a.takeIf { it.startsWith("$base/") && "forbidden" !in it } }
+    private val download = Download(vet, pauses = emptyList())
+    /** Goes on by itself after a break. */
+    private val patient = Download(vet, pauses = listOf(5, 10, 15))
     private val part get() = File(target.path + ".part")
     private val sum by lazy { File(folder.root, "sum").run { writeBytes(body); Download.sum(this) } }
 
@@ -40,6 +43,11 @@ class DownloadTest {
             if (from > 0) x.responseHeaders.add("Content-Range", "bytes $from-${body.size - 1}/${body.size}")
             x.send(if (from > 0) 206 else 200, body.copyOfRange(from, body.size))
         }
+        // Hangs up again and again, but goes on from anywhere.
+        on("/shaky") { it.promise(300_000) }
+        on("/trickle") { it.promise(100) }
+        on("/dead") { it.promise(0) }
+        on("/busy") { it.send(503, ByteArray(3)) }
         // Promises everything and hangs up half way.
         on("/broken") { x ->
             x.sendResponseHeaders(200, body.size.toLong())
@@ -63,6 +71,14 @@ class DownloadTest {
 
     private fun on(path: String, answer: (HttpExchange) -> Unit) { server.createContext(path) { x -> ranges += x.requestHeaders.getFirst("Range"); runCatching { answer(x) }; x.close() } }
     private fun HttpExchange.send(code: Int, bytes: ByteArray) { sendResponseHeaders(code, bytes.size.toLong()); responseBody.write(bytes) }
+    /** Announces everything from the wanted place on, and hangs up after [most] bytes. */
+    private fun HttpExchange.promise(most: Int) {
+        val from = requestHeaders.getFirst("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+        if (from > 0) responseHeaders.add("Content-Range", "bytes $from-${body.size - 1}/${body.size}")
+        sendResponseHeaders(if (from > 0) 206 else 200, (body.size - from).toLong())
+        responseBody.write(body, from, minOf(most, body.size - from))
+        responseBody.flush()
+    }
     private fun HttpExchange.pass(to: String) { responseHeaders.add("Location", to); sendResponseHeaders(302, -1) }
     private fun fetch(path: String, stopped: () -> Boolean = { false }, sha: String = sum) = download.file("$base$path", target, body.size.toLong(), sha, stopped)
 
@@ -82,6 +98,48 @@ class DownloadTest {
         assertTrue(fetch("/moved"))
         assertEquals("bytes=$had-", ranges.last())
         assertArrayEquals(body, target.readBytes())
+    }
+
+    @Test fun `bridges breaks by itself`() {
+        val told = ArrayList<Long>()
+        assertTrue(patient.file("$base/shaky", target, body.size.toLong(), sum) { told += it })
+        assertArrayEquals(body, target.readBytes())
+        assertEquals(null, ranges.first())
+        assertTrue("$ranges", ranges.size >= 3)
+        assertEquals("goes on every time", ranges.drop(1).map { it!!.removePrefix("bytes=").removeSuffix("-").toLong() }, ranges.drop(1).map { it!!.removePrefix("bytes=").removeSuffix("-").toLong() }.sorted().distinct())
+        assertEquals(told.sorted(), told)
+    }
+
+    @Test fun `gives up when hardly anything comes`() {
+        for (path in listOf("/dead", "/trickle", "/busy")) {
+            ranges.clear()
+            assertThrows(path, IOException::class.java) { patient.file("$base$path", target, body.size.toLong(), sum) }
+            assertEquals(path, 4, ranges.size)
+        }
+        assertFalse(target.exists())
+    }
+
+    @Test fun `does not ask again where it is refused`() {
+        for (path in listOf("/gone", "/moved-away")) {
+            ranges.clear()
+            assertThrows(path, Download.Refused::class.java) { patient.file("$base$path", target, body.size.toLong(), sum) }
+            assertEquals(path, 1, ranges.size)
+        }
+    }
+
+    @Test fun `can be stopped while it waits`() {
+        val slow = Download(vet, pauses = listOf(60_000))
+        val begun = System.nanoTime()
+        assertFalse(slow.file("$base/broken", target, body.size.toLong(), sum, stopped = { ranges.isNotEmpty() && System.nanoTime() - begun > 600_000_000 }))
+        assertTrue(System.nanoTime() - begun < 10_000_000_000)
+        assertTrue(part.length() in 1..300_000)
+        assertEquals(1, ranges.size)
+    }
+
+    @Test fun `uses the connection it is given`() {
+        val opened = ArrayList<String>()
+        assertTrue(download.file("$base/moved", target, body.size.toLong(), sum, open = { opened += it.path; it.openConnection() }))
+        assertEquals(listOf("/moved", "/pack"), opened)
     }
 
     @Test fun `starts over when the server can only send everything`() {

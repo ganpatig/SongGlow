@@ -7,6 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URISyntaxException
 import java.net.URL
+import java.net.URLConnection
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -16,13 +17,16 @@ import java.security.MessageDigest
  * there. Every address is looked at before it is opened, also those a server passes us on to.
  *
  * @param vet returns the address if it may be opened
+ * @param pauses how long to wait before each new try after a break, in milliseconds. Every good piece that arrives gives all of them again
  */
-class Download(private val vet: (String) -> String? = Vetted::download) {
+class Download(private val vet: (String) -> String? = Vetted::download, private val pauses: List<Long> = listOf(1_000, 3_000, 8_000, 20_000)) {
     /** Thrown when a file arrived in full and is not what it should be. Trying again from the start may help. */
     class Damaged : IOException("not the file that was announced")
+    /** Thrown when a server has nothing for us, or is none that may be asked. Asking again right away would not help. */
+    class Refused(why: String) : IOException(why)
 
     /** A small text. */
-    fun text(address: String, most: Int): String = connect(address, 0).run {
+    fun text(address: String, most: Int): String = connect(address, 0, URL::openConnection).run {
         try { inputStream.use { Vetted.read(it, most) }.toString(Charsets.UTF_8) } finally { disconnect() }
     }
 
@@ -30,21 +34,46 @@ class Download(private val vet: (String) -> String? = Vetted::download) {
      * Fetches a file of exactly [size] bytes into [target], through a file next to it that ends in `.part`.
      *
      * @param stopped asked all the time. What is there by then is kept for later
+     * @param open opens a connection, for when it matters which network is used
      * @param onBytes told how much of it is there
      * @return false if it was stopped
      */
-    fun file(address: String, target: File, size: Long, sha256: String, stopped: () -> Boolean = { false }, onBytes: (Long) -> Unit = {}): Boolean {
+    fun file(
+        address: String, target: File, size: Long, sha256: String,
+        stopped: () -> Boolean = { false }, open: (URL) -> URLConnection = URL::openConnection, onBytes: (Long) -> Unit = {},
+    ): Boolean {
         val part = File(target.path + PART)
         if (part.length() > size) part.delete()
-        if (part.length() < size && !fetch(address, part, size, stopped, onBytes)) return false
+        var tries = 0
+        var mark = part.length()
+        while (part.length() < size) try {
+            if (!fetch(address, part, size, stopped, open, onBytes)) return false
+        } catch (e: IOException) {
+            // A phone that comes home changes from mobile data to Wi-Fi and loses its connections, but can go on a moment later.
+            if (e is Damaged || e is Refused) throw e
+            if (part.length() - mark > size / 50) { mark = part.length(); tries = 0 }
+            if (tries == pauses.size) throw e
+            if (!pause(pauses[tries++], stopped)) return false
+        }
         if (sum(part) != sha256) { part.delete(); throw Damaged() }
         Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         return true
     }
 
-    private fun fetch(address: String, part: File, size: Long, stopped: () -> Boolean, onBytes: (Long) -> Unit): Boolean {
+    /** Waits, unless it is told to stop. */
+    private fun pause(ms: Long, stopped: () -> Boolean): Boolean {
+        val until = System.nanoTime() + ms * 1_000_000
+        while (!stopped()) {
+            val left = (until - System.nanoTime()) / 1_000_000
+            if (left <= 0) return true
+            Thread.sleep(minOf(left, 200))
+        }
+        return false
+    }
+
+    private fun fetch(address: String, part: File, size: Long, stopped: () -> Boolean, open: (URL) -> URLConnection, onBytes: (Long) -> Unit): Boolean {
         var have = part.length()
-        val connection = connect(address, have)
+        val connection = connect(address, have, open)
         try {
             // A server may ignore the wish to go on in the middle, and then sends everything.
             if (have > 0 && !(connection.responseCode == HttpURLConnection.HTTP_PARTIAL && connection.getHeaderField("Content-Range").orEmpty().startsWith("bytes $have-"))) {
@@ -75,11 +104,11 @@ class Download(private val vet: (String) -> String? = Vetted::download) {
         }
     }
 
-    private fun connect(address: String, from: Long): HttpURLConnection {
+    private fun connect(address: String, from: Long, open: (URL) -> URLConnection): HttpURLConnection {
         var at = address
         repeat(MOST_HOPS) {
-            val url = URL(vet(at) ?: throw IOException("an address that is not allowed"))
-            val c = url.openConnection() as HttpURLConnection
+            val url = URL(vet(at) ?: throw Refused("an address that is not allowed"))
+            val c = open(url) as HttpURLConnection
             c.instanceFollowRedirects = false
             c.connectTimeout = TIMEOUT
             c.readTimeout = TIMEOUT
@@ -94,10 +123,15 @@ class Download(private val vet: (String) -> String? = Vetted::download) {
                     c.disconnect()
                     at = try { URI(at).resolve(next ?: "").toString() } catch (_: URISyntaxException) { "" } catch (_: IllegalArgumentException) { "" }
                 }
-                else -> { c.disconnect(); throw IOException("the server answered $code") }
+                else -> {
+                    c.disconnect()
+                    // From 500 on it is the server's own trouble, which may be over in a moment.
+                    val why = "the server answered $code"
+                    throw if (code >= 500) IOException(why) else Refused(why)
+                }
             }
         }
-        throw IOException("passed on too often")
+        throw Refused("passed on too often")
     }
 
     companion object {

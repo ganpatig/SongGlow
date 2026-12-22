@@ -109,20 +109,34 @@ fun LibraryPage(nav: Nav) {
         Paragraph(stringResource(R.string.library_credit), Modifier.padding(top = 10.dp))
     }
 
-    removing?.let { region ->
-        AlertDialog(
-            onDismissRequest = { removing = null }, containerColor = look.card,
-            title = { Text(stringResource(R.string.pack_remove_ask, regionName(region))) }, text = { Text(stringResource(R.string.pack_remove_text)) },
-            confirmButton = { TextButton({ removing = null; LibraryUpdate.drop(context, region) }) { Text(stringResource(R.string.pack_remove), color = look.warn) } },
-            dismissButton = { TextButton({ removing = null }) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
+    removing?.let { region -> PackDialog(region, onTry = { get(region) }) { removing = null } }
     if (choosing) RegionDialog(app.prefs.region, { choosing = false }) { code ->
         choosing = false
         app.prefs.region = code
         app.library.settleIn(app.country())
         LibraryUpdate.arrange(context)
     }
+}
+
+/** Takes the songs of a region off the phone, or stops fetching them. Where that is stuck, it can also go on right away. */
+@Composable
+private fun PackDialog(region: String, onTry: () -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val packs = context.songGlow.library.packs
+    // As they were when it opened, so that no button changes under a finger.
+    val state = remember { packs.getting.value[region] }
+    val here = remember { region in packs.here.value }
+    val stuck = state != null && state !is Getting.Loading
+    val remove = @Composable {
+        TextButton({ onClose(); LibraryUpdate.drop(context, region) }) { Text(stringResource(if (here) R.string.pack_remove else R.string.pack_stop), color = look.warn) }
+    }
+    AlertDialog(
+        onDismissRequest = onClose, containerColor = look.card,
+        title = { Text(if (stuck) regionName(region) else stringResource(if (here) R.string.pack_remove_ask else R.string.pack_stop_ask, regionName(region))) },
+        text = { Text(gettingText(state.takeIf { stuck }) ?: stringResource(if (here) R.string.pack_remove_text else R.string.pack_stop_text)) },
+        confirmButton = { if (stuck) TextButton({ onClose(); onTry() }) { Text(stringResource(R.string.pack_try_now)) } else remove() },
+        dismissButton = { if (stuck) remove() else TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @Composable
@@ -190,7 +204,8 @@ fun rememberGetter(): (String) -> Unit {
         when {
             region !in app.prefs.packs && app.prefs.packs.size >= Library.MOST_REGIONS -> scope.launch { snack.showSnackbar(full) }
             context.isMetered() -> asking = region
-            else -> LibraryUpdate.get(context, region, anyNetwork = true)
+            // Nobody was asked about mobile data, so it is not used later on either.
+            else -> LibraryUpdate.get(context, region, anyNetwork = false)
         }
     }
 }

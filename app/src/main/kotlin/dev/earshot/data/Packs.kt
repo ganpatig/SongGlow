@@ -1,6 +1,7 @@
 package dev.earshot.data
 
 import android.content.Context
+import android.net.Network
 import android.util.Log
 import dev.earshot.engine.Download
 import dev.earshot.engine.PackIndex
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
+import java.net.URL
 
 /** How the download of a region's songs is going. */
 sealed interface Getting {
@@ -120,9 +122,10 @@ class Packs(private val context: Context) {
     /**
      * Makes sure the newest songs of [region] are on the phone, going on where an earlier try ended.
      *
+     * @param network the one to use at the moment, or null for any
      * @return whether that is done. Otherwise it is worth another try later
      */
-    fun bring(region: String, stopped: () -> Boolean): Boolean {
+    fun bring(region: String, network: () -> Network?, stopped: () -> Boolean): Boolean {
         try {
             if (offer(region) == null) refresh()
             val offer = offer(region)
@@ -134,7 +137,8 @@ class Packs(private val context: Context) {
             if (folder.usableSpace < offer.size - part.length() + SPARE) return true.also { say(region, Getting.NoSpace) }
             var said = -STEP
             say(region, Getting.Loading(part.length(), offer.size))
-            val done = download.file(SHOP + offer.file, target, offer.size, offer.sha256, stopped) { bytes ->
+            val open = { url: URL -> network()?.openConnection(url) ?: url.openConnection() }
+            val done = download.file(SHOP + offer.file, target, offer.size, offer.sha256, stopped, open) { bytes ->
                 if (bytes - said >= STEP) { said = bytes; say(region, Getting.Loading(bytes, offer.size)) }
             }
             if (!done) return false.also { say(region, Getting.Waiting) }

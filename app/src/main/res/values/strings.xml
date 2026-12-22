@@ -254,6 +254,10 @@
     <string name="pack_remove_ask">Remove %1$s?</string>
     <string name="pack_remove_text">Songs only popular there are looked up online again. You can download them again at any time.</string>
     <string name="pack_remove">Remove</string>
+    <string name="pack_stop_ask">Stop the download for %1$s?</string>
+    <string name="pack_stop_text">What has arrived so far is removed.</string>
+    <string name="pack_stop">Stop download</string>
+    <string name="pack_try_now">Try now</string>
     <string name="pack_mobile_ask">Use mobile data?</string>
     <string name="pack_mobile_text">The songs for %1$s are %2$s.</string>
     <string name="pack_mobile_now">Download now</string>
