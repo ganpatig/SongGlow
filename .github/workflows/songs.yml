@@ -1,5 +1,9 @@
 # Makes the song packs from open data: names from MusicBrainz, fingerprints from AcoustID.
 # Started by hand, because it reads a lot from two projects that run on donations. Once every few months is plenty.
+#
+# Which songs are wanted comes from the draft release "song-list". It stays a draft, because it was put together from the
+# charts on kworb.net, which are not ours to pass on. A copy of this repository needs a list of its own, with wanted.tsv.gz
+# and artists.tsv.gz as `merge` in packs/src/main/kotlin/dev/earshot/packs/Main.kt writes them.
 name: Song packs
 
 on:
@@ -42,7 +46,7 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: actions/download-artifact@v8
         with: { name: tool, path: tool }
-      - run: gh release download song-list -p '*.tsv.gz' -D work && rm -f work/plan-*
+      - run: gh release download song-list -p wanted.tsv.gz -p artists.tsv.gz -D work
       - name: Which recordings are the wanted songs?
         run: |
           set -o pipefail
@@ -51,7 +55,7 @@ jobs:
           echo "$D"
           curl -sSL --retry 5 $U/$D/$D.tar.zst | tar --zstd -xO --wildcards '*/canonical_musicbrainz_data.csv' | sh tool/bin/packs ids work/wanted.tsv.gz work/artists.tsv.gz work/ids.tsv
       - uses: actions/upload-artifact@v7
-        with: { name: work, path: work, retention-days: 1 }
+        with: { name: ids, path: work/ids.tsv, retention-days: 1 }
 
   votes:
     needs: names
@@ -64,8 +68,9 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: actions/download-artifact@v8
         with: { name: tool, path: tool }
+      - run: gh release download song-list -p wanted.tsv.gz -p artists.tsv.gz -D work
       - uses: actions/download-artifact@v8
-        with: { name: work, path: work }
+        with: { name: ids, path: work }
       - run: sh tool/bin/packs votes work/wanted.tsv.gz work/artists.tsv.gz work/ids.tsv ${{ matrix.part }} 8 votes-${{ matrix.part }}.tsv
       - uses: actions/upload-artifact@v7
         with: { name: "votes-${{ matrix.part }}", path: "votes-${{ matrix.part }}.tsv", retention-days: 1 }
@@ -79,8 +84,7 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: actions/download-artifact@v8
         with: { name: tool, path: tool }
-      - uses: actions/download-artifact@v8
-        with: { name: work, path: work, run-id: "${{ inputs.go_on || github.run_id }}", github-token: "${{ github.token }}" }
+      - run: gh release download song-list -p wanted.tsv.gz -p artists.tsv.gz -D work
       - uses: actions/download-artifact@v8
         with: { pattern: votes-*, path: votes, merge-multiple: true, run-id: "${{ inputs.go_on || github.run_id }}", github-token: "${{ github.token }}" }
       - name: What is there already?
