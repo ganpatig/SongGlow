@@ -38,6 +38,13 @@ class SongPack private constructor(val data: ByteBuffer, private val file: File?
 
     fun start(song: Int): Int = data.getInt(starts + song * 4)
 
+    /** The 16 numbers of item [at] of a song, two bits each. The song begins with item [start] of the pack and has [length] of them. */
+    internal fun item(start: Int, length: Int, at: Int): Int {
+        var all = 0
+        for (row in 0 until 4) all = all or (data.get(codes + start * 4 + row * length + at).toInt() and 255 shl (8 * row))
+        return all
+    }
+
     fun song(number: Int): PackSong? {
         if (number !in 0 until songs) return null
         val from = data.getInt(names + number * 4)

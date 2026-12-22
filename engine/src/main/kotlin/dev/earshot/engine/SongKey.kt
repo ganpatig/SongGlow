@@ -12,6 +12,9 @@ fun looseKey(title: String, artist: String): String {
     return bare + "|" + plain(artist.split(TOGETHER).firstOrNull { it.isNotBlank() } ?: artist).removePrefix("the")
 }
 
+/** The title without anything that is added to it: "Timeless" for "Timeless - Instrumental" and "Timeless (feat. Doechii)". */
+fun mainTitle(title: String): String = plain(title.split(" - ", "(", "[", limit = 2)[0]).ifEmpty { plain(title) }
+
 private fun plain(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
 private val GUEST = Regex("""[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s[^)\]]*[)\]]|\s(?:feat\.?|ft\.?|featuring)\s[^(\[]*(?=[(\[]|\s[-–—]\s|$)""", RegexOption.IGNORE_CASE)

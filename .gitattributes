@@ -3,3 +3,7 @@
 *.jar binary
 *.png binary
 *.webp binary
+*.jpg binary
+*.pack binary
+*.tflite binary
+*.bin binary

@@ -3,13 +3,14 @@ Collects the sound the network learns from. All of it is openly licensed.
 
     python data.py <folder>
 
-  - 2,200 random clips of 30 seconds from the Free Music Archive (https://github.com/mdeff/fma, Creative Commons)
+  - 3,300 random clips of 30 seconds from the Free Music Archive (https://github.com/mdeff/fma, Creative Commons)
   - noises, echoes of real rooms and simulated ones (https://www.openslr.org/28, Apache 2.0)
   - 40 people reading, from LibriSpeech dev-clean (https://www.openslr.org/12, CC BY 4.0)
   - fingerprints of about 10,000 recordings from one of AcoustID's daily files (https://acoustid.org/database, CC BY-SA 3.0)
 
-Needs ffmpeg. Fetches about 3 GB and leaves a few arrays: m16.npy and m11.npy (music at 16,000 and 11,025 Hz), noise.npy,
-rir.npy (echoes), speech.npy and strangers.bin (for each recording the number of values, then the values).
+Needs ffmpeg. Fetches about 4 GB and leaves a few arrays: m16.npy and m11.npy (music at 16,000 and 11,025 Hz) for the listening
+network, more16.npy and more11.npy for the referee, noise.npy, rir.npy (echoes), speech.npy and strangers.bin (for each
+recording the number of values, then the values).
 """
 import bz2
 import gzip
@@ -107,11 +108,12 @@ def music(folder):
             return None
         return a, np.clip(resample_poly(a.astype(np.float32), 441, 640), -32768, 32767).astype("<i2")[:328104]
 
-    with ThreadPoolExecutor(8) as pool:
-        got = [x for x in pool.map(one, clips[:2200]) if x]
-    np.save(folder + "/m16.npy", np.stack([x[0] for x in got]))
-    np.save(folder + "/m11.npy", np.stack([x[1] for x in got]))
-    print(len(got), "music clips", flush=True)
+    for name, some in ("m", clips[:2200]), ("more", clips[2200:3300]):
+        with ThreadPoolExecutor(8) as pool:
+            got = [x for x in pool.map(one, some) if x]
+        np.save(f"{folder}/{name}16.npy", np.stack([x[0] for x in got]))
+        np.save(f"{folder}/{name}11.npy", np.stack([x[1] for x in got]))
+        print(len(got), "music clips", flush=True)
 
 
 def sound(data):

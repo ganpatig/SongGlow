@@ -1,14 +1,15 @@
 package dev.earshot.engine
 
+import kotlin.math.abs
+import kotlin.math.ln
+
 /** A song named from a pack. */
 data class PackMatch(
     /** Which of the packs that were searched. */
     val pack: Int,
     val song: Int,
-    /** How much more the sound fits this song than any song, as a natural logarithm. */
-    val score: Float,
-    /** How far it is ahead of what songs reach by chance. */
-    val lead: Float,
+    /** How sure this is: the logarithm of how much more likely it is than anything else. */
+    val sure: Float,
     /** Where in the song the sound began, in seconds. */
     val offsetSeconds: Double,
 )
@@ -31,11 +32,23 @@ interface Scanner {
  * The network says for every moment how likely each value of each of the 16 numbers is. How well a place in a song fits
  * is then the sum of that over all of its items there. With tens of thousands of songs there are over a hundred
  * million places to try, so a first pass looks at every other item and every other phase only, and just the best songs
- * are looked at closely.
+ * are looked at closely. In the end the [Referee] decides whether one of them is playing.
  */
-class SongSearch(private val scanner: Scanner) {
-    /** A pack, and which of its songs to look at: those that no pack before it has. */
-    class Shelf(val pack: SongPack, val list: IntArray?) { val songs: Int get() = list?.size ?: pack.songs }
+class SongSearch(private val scanner: Scanner, private val referee: Referee = Referee.trained) {
+    /**
+     * A pack, and which of its songs to look at: those that no pack before it has.
+     *
+     * @param world whether it has the songs known all over the world, and not those of one country
+     */
+    class Shelf(val pack: SongPack, val list: IntArray?, private val world: Boolean = false) {
+        val songs: Int get() = list?.size ?: pack.songs
+
+        /**
+         * How much more a song is played than songs are on average, as a logarithm. A chance match can be any song, but
+         * what is playing is most likely well known, and packs begin with the best known. Follows the charts of the US.
+         */
+        internal fun played(song: Int): Float = if (world) ln(15_200f / (song + 710)) else ln(5_580f / (song + 470))
+    }
 
     private val top = IntArray(4 * LOOK_CLOSELY)
 
@@ -63,7 +76,45 @@ class SongSearch(private val scanner: Scanner) {
     }
 
     /** The song that is playing, or null when nothing is convincing. */
-    fun find(shelves: List<Shelf>, odds: FloatArray, moments: Int): PackMatch? = decide(best(shelves, odds, moments))
+    fun find(shelves: List<Shelf>, odds: FloatArray, moments: Int): PackMatch? {
+        val best = best(shelves, odds, moments)
+        if (best.isEmpty()) return null
+        val said = referee.judge(shelves, odds, moments, best)
+        for (n in said.indices) said[n] += PLAYED * shelves[best[n].pack].played(best[n].song)
+        val top = said.indices.maxBy { said[it] }
+        fun title(n: Int) = shelves[best[n].pack].pack.song(best[n].song)?.let { mainTitle(it.title) }
+        // Several versions of one recording can be in the packs, even under different names. They share the vote, and the best
+        // known one gives the name.
+        val name = title(top) ?: return null
+        val (versions, others) = said.indices.partition { it == top || said[it] > said[top] - FAR && (title(it) == name || sameRecording(shelves, best[top], best[it], moments / PHASES)) }
+        val sure = Referee.sure(versions.map { said[it] }, others.map { said[it] })
+        // The more songs there are, the more of them fit by chance.
+        if (sure < NEEDED + ln(shelves.sumOf { it.songs } / USUAL_SONGS).coerceAtLeast(0f)) return null
+        val c = versions.filter { said[it] > said[top] - CLOSE }.map { best[it] }.minWith(compareBy({ it.pack }, { it.song }))
+        return PackMatch(c.pack, c.song, sure, offset(c))
+    }
+
+    /** Whether two songs are one recording. Then they are alike where they were found, and also before and after that. */
+    private fun sameRecording(shelves: List<Shelf>, a: Candidate, b: Candidate, items: Int): Boolean {
+        // Their items can lie up to a quarter of a second apart, and are less alike for it.
+        val apart = a.phase - b.phase
+        val shift = if (apart > PHASES / 2) 1 else if (apart < -PHASES / 2) -1 else 0
+        val one = shelves[a.pack].pack
+        val other = shelves[b.pack].pack
+        val oneStart = one.start(a.song); val oneLength = one.start(a.song + 1) - oneStart
+        val otherStart = other.start(b.song); val otherLength = other.start(b.song + 1) - otherStart
+        var same = 0
+        var all = 0
+        for (i in -AROUND until items + AROUND) {
+            val k = a.at + i
+            val l = b.at + i + shift
+            if (k !in 0 until oneLength || l !in 0 until otherLength) continue
+            val d = one.item(oneStart, oneLength, k) xor other.item(otherStart, otherLength, l)
+            same += 16 - Integer.bitCount((d or (d ushr 1)) and 0x55555555)
+            all += 16
+        }
+        return all >= 16 * AROUND && same >= all * ALIKE[abs(apart - shift * PHASES)]
+    }
 
     class Candidate(val pack: Int, val song: Int, val score: Int, val at: Int, val phase: Int)
 
@@ -73,25 +124,22 @@ class SongSearch(private val scanner: Scanner) {
         private const val LOOK_CLOSELY = 256
         /** A step in the tables is a quarter of a natural logarithm. */
         const val SCALE = 4f
-        private const val LEAST_ODDS = -6f
+        /** Less than this is not believed, or a single mistake of the network could rule out the right song. */
+        internal const val LEAST_ODDS = -6f
         private const val PAIRS = 8
 
-        /*
-         * What songs reach by chance is best told by those just behind the leader: the tenth of tens of thousands. There
-         * are rarely that many versions of one recording.
-         */
-        const val BY_CHANCE = 9
-        var needed = 32f
-        var neededLead = 16f
-
-        fun decide(best: List<Candidate>): PackMatch? {
-            val first = best.firstOrNull() ?: return null
-            val lead = lead(best)
-            if (first.score < needed * SCALE || lead < neededLead) return null
-            return PackMatch(first.pack, first.song, first.score / SCALE, lead, offset(first))
-        }
-
-        fun lead(best: List<Candidate>): Float = (best[0].score - best[minOf(BY_CHANCE, best.lastIndex)].score) / SCALE
+        /** How sure the referee has to be. One in two thousand recordings of songs that are in no pack gets that far. */
+        const val NEEDED = 2.75f
+        private const val USUAL_SONGS = 70_000f
+        /** How much of [Shelf.played] is believed. Not everything around someone is in the charts. */
+        private const val PLAYED = 0.7f
+        /** Versions this far behind no longer count, and among those this close the best known one is taken. */
+        private const val FAR = 15f
+        private const val CLOSE = 2f
+        /** How many of the numbers are equal in two entries for one recording, by how far apart their items are. In other songs it is at most 0.58. */
+        private val ALIKE = floatArrayOf(0.85f, 0.76f, 0.66f, 0.6f, 0.6f)
+        /** How many items before and after the sound two entries are compared: twenty seconds. A steady tone alone is alike in many songs. */
+        private const val AROUND = 40
 
         /** Item `at` of the song was heard at moment `phase`, and the first moment lies [2 × EDGE][SoundLook.EDGE] before the sound. */
         fun offset(c: Candidate): Double = (c.at * PHASES - c.phase + 2 * SoundLook.EDGE) * SoundLook.STEP / Fingerprinter.SAMPLE_RATE

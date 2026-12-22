@@ -1,8 +1,14 @@
 .gradle/
 build/
+.cxx/
 local.properties
 *.jks
 *.password.txt
 .kotlin/
 .idea/
 signing.properties
+__pycache__/
+training/scan.dll
+training/scan.so
+training/scan.lib
+training/scan.exp

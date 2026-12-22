@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.22)
+project(songglow CXX)
+
+add_library(songglow SHARED scan.cpp)
+set_target_properties(songglow PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_VISIBILITY_PRESET hidden)
+target_compile_options(songglow PRIVATE -O3 -fno-exceptions -fno-rtti -Wall -Wextra)
+target_link_options(songglow PRIVATE -Wl,--gc-sections)
+if(ANDROID_ABI STREQUAL "x86_64")
+    target_compile_options(songglow PRIVATE -mssse3)
+endif()
