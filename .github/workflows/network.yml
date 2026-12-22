@@ -1,0 +1,24 @@
+# Turns the trained network (`network.pt` in the release "training") into the file the app uses.
+name: Convert the network
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install -q torch --index-url https://download.pytorch.org/whl/cpu && pip install -q litert-torch==0.12.0
+      - run: gh release download training -p network.pt -D work
+      - run: cd training && python export.py ../work/network.pt ../work/songnet.tflite 2>&1 | grep -v Warning | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: gh release upload training work/songnet.tflite --clobber

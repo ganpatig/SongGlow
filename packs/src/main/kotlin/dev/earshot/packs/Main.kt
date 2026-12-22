@@ -17,6 +17,7 @@ import java.util.zip.GZIPOutputStream
  *  2. `votes <wanted> <artists> <ids.tsv> <part> <parts> <votes.tsv>`  AcoustID: which cluster of fingerprints is it?
  *  3. `choose <plan.tsv> <gigabytes> <votes.tsv>...`  which fingerprint, from as few files as possible?
  *  4. `fetch <plan.tsv> <part> <parts> <prints.bin>`  gets them
+ *  5. `pack <wanted> <artists> <songs for all> <songs per country> <folder> <prints.bin>...`  writes the packs
  */
 fun main(args: Array<String>) {
     val a = args.drop(1)
@@ -26,6 +27,7 @@ fun main(args: Array<String>) {
         "votes" -> votes(ByName(readWanted(File(a[0]), File(a[1]))), File(a[2]), a[3].toInt(), a[4].toInt(), File(a[5]))
         "choose" -> choose(File(a[0]), a[1].toDouble(), a.drop(2).map(::File))
         "fetch" -> fetch(File(a[0]), a[1].toInt(), a[2].toInt(), File(a[3]))
+        "pack" -> writePacks(readWanted(File(a[0]), File(a[1])), readSounds(a.drop(5).map(::File)), a[2].toInt(), a[3].toInt(), File(a[4]))
         else -> error("Unknown step ${args.firstOrNull()}")
     }
 }

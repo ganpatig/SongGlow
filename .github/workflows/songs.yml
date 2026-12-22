@@ -82,3 +82,7 @@ jobs:
       - run: sh work/tool/bin/packs fetch plan.tsv ${{ matrix.part }} 6 prints-${{ matrix.part }}.bin
       # Too large for an artifact.
       - run: gh release upload song-list prints-${{ matrix.part }}.bin --clobber
+
+  pack:
+    needs: fetch
+    uses: ./.github/workflows/pack.yml

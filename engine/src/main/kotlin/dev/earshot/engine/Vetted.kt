@@ -15,18 +15,21 @@ object Vetted {
     private val COVERS = arrayOf("mzstatic.com", "shazam.com", "scdn.co", "dzcdn.net", "tidal.com", "qobuz.com", "sndcdn.com", "media-amazon.com", "ytimg.com", "googleusercontent.com")
     private val PREVIEWS = arrayOf("itunes.apple.com", "mzstatic.com")
     private val PAGES = arrayOf("shazam.com", "apple.com")
+    /** Song packs come from GitHub, which hands over large files from a second address of its own. */
+    private val DOWNLOADS = arrayOf("github.com", "githubusercontent.com")
 
     fun cover(address: String?): String? = address(address, COVERS)
     fun preview(address: String?): String? = address(address, PREVIEWS)
     fun page(address: String?): String? = address(address, PAGES)
+    fun download(address: String?): String? = address(address, DOWNLOADS, longest = 4000)
 
     /** Apple's ids are plain numbers. */
     fun id(text: String?): String? = text?.takeIf { it.length in 1..20 && it.all { c -> c in '0'..'9' } }
 
     fun text(text: String?): String? = text?.trim()?.take(LONGEST_TEXT)?.ifBlank { null }
 
-    private fun address(address: String?, hosts: Array<String>): String? {
-        if (address == null || address.length > LONGEST_ADDRESS) return null
+    private fun address(address: String?, hosts: Array<String>, longest: Int = LONGEST_ADDRESS): String? {
+        if (address == null || address.length > longest) return null
         val uri = try { URI(address) } catch (_: URISyntaxException) { return null }
         val host = uri.host?.lowercase() ?: return null
         val known = hosts.any { host == it || host.endsWith(".$it") }

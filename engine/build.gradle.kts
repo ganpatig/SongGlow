@@ -17,12 +17,3 @@ tasks.test {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT
     }
 }
-
-// Writes the test classpath to a file so the lab tools can be run straight from `java`.
-tasks.register("labClasspath") {
-    val classpath = sourceSets["test"].runtimeClasspath
-    val target = layout.buildDirectory.file("lab.classpath")
-    inputs.files(classpath)
-    outputs.file(target)
-    doLast { target.get().asFile.writeText(classpath.asPath) }
-}
