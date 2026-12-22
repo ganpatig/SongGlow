@@ -2,7 +2,6 @@
 name: Write packs
 
 on:
-  workflow_call:
   workflow_dispatch:
     inputs:
       world: { description: Songs in the pack that comes with the app, default: "20000" }
@@ -28,7 +27,7 @@ jobs:
       - run: gh release download song-list -p '*.tsv.gz' -p 'prints-*.bin' -D work
       - run: >
           sh packs/build/install/packs/bin/packs pack work/wanted.tsv.gz work/artists.tsv.gz
-          ${{ inputs.world || 20000 }} ${{ inputs.each || 70000 }} out work/prints-*.bin | tee -a "$GITHUB_STEP_SUMMARY"
+          ${{ inputs.world }} ${{ inputs.each }} out work/prints-*.bin | tee -a "$GITHUB_STEP_SUMMARY"
       - run: |
           gh release view songs > /dev/null || gh release create songs --prerelease --title "Song packs" --notes-file packs/PACKS.md
           gh release edit songs --notes-file packs/PACKS.md

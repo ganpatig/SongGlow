@@ -21,7 +21,8 @@ fun readSounds(files: List<File>): Map<Int, Sound> {
  * Writes the packs and `index.json`, which says what there is.
  *
  * The world pack has the [world] songs that are known best across all countries. It comes with the app. The pack of a
- * country adds what else is played there, best known first, until both together have [each] songs.
+ * country adds what else is played there, best known first, until both together have [each] songs. Where the charts do
+ * not know that many, it goes on with what is known best everywhere.
  */
 fun writePacks(songs: List<Wanted>, sounds: Map<Int, Sound>, world: Int, each: Int, folder: File, date: LocalDate = LocalDate.now()) {
     folder.mkdirs()
@@ -43,12 +44,13 @@ fun writePacks(songs: List<Wanted>, sounds: Map<Int, Sound>, world: Int, each: I
     lines += write("WORLD", everywhere)
     for (c in songs.flatMapTo(java.util.TreeSet()) { it.share.keys }) {
         val here = songs.filter { c in it.share }
-        val more = here.filter { it.id in sounds && it.id !in inWorld }.sortedByDescending { it.share.getValue(c) }.take((each - everywhere.size).coerceAtLeast(0))
+        val local = here.filter { it.id in sounds && it.id !in inWorld }.sortedByDescending { it.share.getValue(c) }
+        val more = (local + known.drop(world).filter { c !in it.share }).take((each - everywhere.size).coerceAtLeast(0))
         lines += write(c.uppercase(), more)
         // How much of what is played in the country are these songs?
         val all = here.sumOf { it.share.getValue(c).toDouble() }
         val mine = (everywhere + more).sumOf { (it.share[c] ?: 0f).toDouble() }
-        println("%s: %6d songs with the world's, %4.1f%% of what is played there".format(c, everywhere.size + more.size, 100 * mine / all))
+        println("%s: %6d songs with the world's, %6d of them from its own charts, %4.1f%% of what is played there".format(c, everywhere.size + more.size, (everywhere + more).count { c in it.share }, 100 * mine / all))
     }
     File(folder, "index.json").writeText("""{"version":${dev.earshot.engine.SongPack.VERSION},"date":"$date","packs":[""" + "\n" + lines.joinToString(",\n") + "\n]}\n")
 }

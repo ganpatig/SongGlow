@@ -15,8 +15,9 @@ import java.util.zip.GZIPOutputStream
  *  0. `merge <charts> <artists> <most per country> <wanted>`  one entry per song
  *  1. `ids <wanted> <artists> <ids.tsv>`  MusicBrainz' list of songs on standard input: which recording ids does each song have?
  *  2. `votes <wanted> <artists> <ids.tsv> <part> <parts> <votes.tsv>`  AcoustID: which cluster of fingerprints is it?
- *  3. `choose <plan.tsv> <gigabytes> <votes.tsv>...`  which fingerprint, from as few files as possible?
- *  4. `fetch <plan.tsv> <part> <parts> <prints.bin>`  gets them
+ *  3. `choose <wanted> <artists> <gigabytes> <plan.tsv.gz> <votes.tsv>...`  which fingerprint, from as few files as possible?
+ *     Files called `plan-…` among the votes are plans carried out before. Their songs are there already
+ *  4. `fetch <plan.tsv.gz> <part> <parts> <prints.bin>`  gets them
  *  5. `pack <wanted> <artists> <songs for all> <songs per country> <folder> <prints.bin>...`  writes the packs
  */
 fun main(args: Array<String>) {
@@ -25,7 +26,7 @@ fun main(args: Array<String>) {
         "merge" -> merge(File(a[0]), File(a[1]), a[2].toInt(), File(a[3]))
         "ids" -> ids(ByName(readWanted(File(a[0]), File(a[1]))), System.`in`, File(a[2]))
         "votes" -> votes(ByName(readWanted(File(a[0]), File(a[1]))), File(a[2]), a[3].toInt(), a[4].toInt(), File(a[5]))
-        "choose" -> choose(File(a[0]), a[1].toDouble(), a.drop(2).map(::File))
+        "choose" -> choose(readWanted(File(a[0]), File(a[1])), a[2].toDouble(), File(a[3]), a.drop(4).map(::File))
         "fetch" -> fetch(File(a[0]), a[1].toInt(), a[2].toInt(), File(a[3]))
         "pack" -> writePacks(readWanted(File(a[0]), File(a[1])), readSounds(a.drop(5).map(::File)), a[2].toInt(), a[3].toInt(), File(a[4]))
         else -> error("Unknown step ${args.firstOrNull()}")
@@ -111,10 +112,11 @@ private fun votes(names: ByName, ids: File, part: Int, parts: Int, out: File) {
     println("${votes.size} votes for ${votes.keys.mapTo(HashSet()) { it ushr 40 }.size} songs")
 }
 
-private fun choose(plan: File, gigabytes: Double, files: List<File>) {
+private fun choose(songs: List<Wanted>, gigabytes: Double, plan: File, files: List<File>) {
+    val (earlier, counted) = files.partition { it.name.startsWith("plan-") }
     val votes = HashMap<Long, Int>()
-    for (f in files) f.forEachLine { l -> val (s, t, n) = l.split('\t'); votes.merge((s.toLong() shl 40) or t.toLong(), n.toInt(), Int::plus) }
-    // The cluster that most people's files agree on. One vote alone is not enough to tell a wrong label from a right one.
+    for (f in counted) f.forEachLine { l -> val (s, t, n) = l.split('\t'); votes.merge((s.toLong() shl 40) or t.toLong(), n.toInt(), Int::plus) }
+    // The cluster that most people's files agree on.
     val best = HashMap<Int, Pair<Long, Int>>()
     val total = HashMap<Int, Int>()
     for ((k, n) in votes) {
@@ -131,15 +133,17 @@ private fun choose(plan: File, gigabytes: Double, files: List<File>) {
         if (other == null || b.second > 3 * best.getValue(other).second) songOf[b.first] = song
     }
     println("${best.size} songs are at AcoustID, ${songOf.size} of them have a cluster of their own; one vote only: ${best.values.count { it.second <= 1 }}")
+    val there = HashSet<Int>()
+    for (f in earlier) lines(f) { there += it.split('\t')[2].toInt() }
 
     val days = Tables.days(YEARS)
-    class Print(val song: Int, val id: Long, val count: Int)
     val prints = HashMap<String, ArrayList<Print>>()
-    val seen = HashMap<Long, Int>()
-    Tables.read(days, "track_fingerprint", THREADS, { ArrayList<Pair<String, Print>>() }, { l, into ->
+    val seen = HashSet<Long>()
+    // Thousands of small files: most of the time goes into waiting for the next.
+    Tables.read(days, "track_fingerprint", 3 * THREADS, { ArrayList<Pair<String, Print>>() }, { l, into ->
         val song = songOf[l.number("track_id") ?: -1]
         if (song != null) into += (l.text("created") ?: "").take(10) to Print(song, l.number("fingerprint_id")!!, (l.number("submission_count") ?: 1).toInt())
-    }) { for ((day, p) in it) if (seen.put(p.id, p.count) == null) prints.getOrPut(day) { ArrayList() } += p }
+    }) { for ((day, p) in it) if (seen.add(p.id)) prints.getOrPut(day) { ArrayList() } += p }
     println("${seen.size} fingerprints to choose from, on ${prints.size} days")
 
     // Fingerprints made before the first file are in one of the first files. Their numbers tell in which.
@@ -152,38 +156,67 @@ private fun choose(plan: File, gigabytes: Double, files: List<File>) {
         println("${early.values.sumOf { it.size }} older ones are in the first files: " + starts.take(16).joinToString { "${it.first} from ${it.second}" })
     }
 
-    // Take the file that adds most songs for its size, again and again.
-    val missing = songOf.values.toHashSet()
-    val taken = ArrayList<Pair<String, Int>>()
+    val worth = worth(songs)
+    // An entry whose sound belongs to another one is known by that name.
+    val owned = HashMap<Int, ArrayList<Int>>()
+    for ((song, b) in best) owned.getOrPut(songOf.getValue(b.first)) { ArrayList() } += song
+    fun known(song: Int) = owned.getValue(song).sumOf { worth[it] }
+    var heard = there.sumOf(::known)
+    println("to begin with: ${there.size} songs, %.2f%% of all listening. With every song at AcoustID it would be %.2f%%".format(100 * heard, 100 * songOf.values.sumOf(::known)))
+    val missing = songOf.values.filterTo(HashSet()) { it !in there }
     val out = StringBuilder()
+    var n = 0
     var bytes = 0L
-    val open = prints.keys.filterTo(HashSet()) { it in dated }
-    val left = HashMap<String, Int>(); for (d in open) left[d] = prints.getValue(d).mapTo(HashSet()) { it.song }.size
-    // Counts only ever shrink, so a day is only counted again when it could be next.
-    val queue = java.util.PriorityQueue<Pair<String, Double>>(compareByDescending { it.second })
-    fun worth(d: String, n: Int) = n / (dated.getValue(d).sizes["fingerprint"]!!.toDouble() + 2_000_000)
-    for (d in open) queue += d to worth(d, left.getValue(d))
-    while (queue.isNotEmpty() && missing.isNotEmpty()) {
-        val (d, w) = queue.poll()
-        val here = prints.getValue(d).filter { it.song in missing }.groupBy { it.song }
-        if (here.isEmpty()) continue
-        val now = worth(d, here.size)
-        if (now < w * 0.999) { queue += d to now; continue }
-        val size = dated.getValue(d).sizes.getValue("fingerprint")
-        if (bytes + size > gigabytes * 1e9) break
-        bytes += size
-        for ((song, list) in here) { val p = list.maxWith(compareBy<Print> { it.count }.thenByDescending { it.id }); out.append("$d\t${p.id}\t$song\t${best.getValue(song).second}\t${total.getValue(song)}\n"); missing -= song }
-        taken += d to here.size
-        if (taken.size % 100 == 0 || taken.size in listOf(1, 3, 10, 30)) println("${taken.size} files, ${bytes / 1_000_000_000} GB: ${songOf.size - missing.size} songs")
+    pickDays(prints, dated.filterValues { (it.sizes["fingerprint"] ?: 0) > 0 }.mapValues { it.value.sizes.getValue("fingerprint") }, ::known, missing, (gigabytes * 1e9).toLong()) { day, list ->
+        for (p in list) { out.append("$day\t${p.id}\t${p.song}\t${best.getValue(p.song).second}\t${total.getValue(p.song)}\n"); there += p.song; heard += known(p.song) }
+        bytes += dated.getValue(day).sizes.getValue("fingerprint")
+        if (++n % 50 == 0 || n in listOf(1, 3, 10, 25)) println("$n files, %.1f GB: ${there.size} songs, %.2f%% of all listening".format(bytes / 1e9, 100 * heard))
     }
-    println("${taken.size} files, ${bytes / 1_000_000_000} GB: ${songOf.size - missing.size} songs, ${missing.size} left out")
-    plan.writeText(out.toString())
+    println("$n files, %.1f GB: ${there.size} songs, %.2f%% of all listening, ${missing.size} left out".format(bytes / 1e9, 100 * heard))
+    GZIPOutputStream(plan.outputStream()).bufferedWriter().use { it.append(out) }
 }
+
+/** A fingerprint of a song, and how many people sent it in. */
+class Print(val song: Int, val id: Long, val count: Int)
+
+/** What each song is worth: its part of all listening in a country, on average over the countries. */
+fun worth(songs: List<Wanted>): DoubleArray {
+    val all = HashMap<String, Double>()
+    for (s in songs) for ((c, n) in s.share) all.merge(c, n.toDouble(), Double::plus)
+    return DoubleArray(songs.size) { i -> songs[i].share.entries.sumOf { (c, n) -> n / all.getValue(c) } / all.size }
+}
+
+/**
+ * Chooses the days whose files are read, of [most] bytes together at most: the one that adds most for its size, again and
+ * again. Takes the songs it gets out of [missing], and gives [each] day with the fingerprint that most people sent in.
+ */
+fun pickDays(prints: Map<String, List<Print>>, sizes: Map<String, Long>, worth: (Int) -> Double, missing: MutableSet<Int>, most: Long, each: (String, List<Print>) -> Unit) {
+    // Every file costs a little, however small it is.
+    fun gain(day: String, songs: Set<Int>) = songs.sumOf(worth) / (sizes.getValue(day) + 2_000_000.0)
+    fun left(day: String) = prints.getValue(day).filter { it.song in missing }.groupBy { it.song }
+    // Gains only ever shrink, so a day is only counted again when it could be next.
+    val queue = java.util.PriorityQueue<Pair<String, Double>>(compareByDescending<Pair<String, Double>> { it.second }.thenBy { it.first })
+    for (d in prints.keys) if (d in sizes) queue += d to gain(d, left(d).keys)
+    var bytes = 0L
+    while (queue.isNotEmpty() && missing.isNotEmpty()) {
+        val (day, before) = queue.poll()
+        val here = left(day)
+        if (here.isEmpty()) continue
+        val now = gain(day, here.keys)
+        if (now < before * 0.999) { queue += day to now; continue }
+        bytes += sizes.getValue(day)
+        if (bytes > most) return
+        missing -= here.keys
+        each(day, here.values.map { list -> list.maxWith(compareBy<Print> { it.count }.thenByDescending { it.id }) })
+    }
+}
+
+private fun lines(file: File, each: (String) -> Unit) = GZIPInputStream(file.inputStream()).bufferedReader().forEachLine(action = each)
 
 private fun fetch(plan: File, part: Int, parts: Int, out: File) {
     val wanted = HashSet<String>()
     val songOf = LongMap(1 shl 19)
-    plan.forEachLine { l -> val p = l.split('\t'); wanted += p[0]; songOf[p[1].toLong()] = p[2].toInt() }
+    lines(plan) { l -> val p = l.split('\t'); wanted += p[0]; songOf[p[1].toLong()] = p[2].toInt() }
     // The largest files first, each to the part with the least to do.
     val days = Tables.days(wanted.mapTo(java.util.TreeSet()) { it.take(4).toInt() }).filter { it.date in wanted }
     val load = LongArray(parts)
