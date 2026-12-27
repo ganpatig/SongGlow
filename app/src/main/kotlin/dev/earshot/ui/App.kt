@@ -90,6 +90,7 @@ fun SongGlowApp(nav: Nav) {
                     when (page) {
                         null -> Tabs(nav)
                         Page.Setup -> SetupPage(nav)
+                        Page.AskToListen, Page.AskToDraw -> AskPage(page, nav)
                         Page.Settings -> SettingsPage(nav)
                         Page.Library -> LibraryPage(nav)
                         Page.Songs -> SongsPage(nav)

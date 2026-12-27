@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
+import dev.earshot.Edition
 import dev.earshot.data.Song
 import dev.earshot.surface.Surfaces
 import kotlin.math.PI
@@ -191,7 +192,7 @@ fun coverColors(song: Song): CoverColors {
     val context = LocalContext.current
     val own = look
     val plain = remember(own) { CoverColors(own.accent, own.onAccent, if (own.back.luminance() < 0.2f) own.back else own.onBold, own.card) }
-    val colors by produceState(plain, song.artUrl, plain) {
+    val colors by produceState(plain, Edition.cover(song), plain) {
         value = plain
         val cover = Surfaces.artwork(context, song, 128) ?: return@produceState
         value = withContext(Dispatchers.Default) { CoverColors.of(cover) }

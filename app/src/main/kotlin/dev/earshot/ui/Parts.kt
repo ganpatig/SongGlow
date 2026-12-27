@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import dev.earshot.Edition
 import dev.earshot.R
 import dev.earshot.data.Song
 import java.time.Instant
@@ -85,7 +86,7 @@ fun Cover(song: Song, size: Dp, corner: Dp, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(R.drawable.ic_note), null, Modifier.size(size * 0.42f), look.inkSoft)
-        if (song.artUrl != null) AsyncImage(song.artUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Edition.cover(song)?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
 }
 

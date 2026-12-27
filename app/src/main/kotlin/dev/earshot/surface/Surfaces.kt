@@ -1,6 +1,5 @@
 package dev.earshot.surface
 
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -13,18 +12,16 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import dev.earshot.Edition
 import dev.earshot.SongGlow
 import dev.earshot.data.Song
 import dev.earshot.songGlow
-import dev.earshot.listen.EarService
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** Keeps the tile and the widget, for those who have added them, in step with what is playing. */
 class Surfaces(private val app: SongGlow) {
     init {
-        // Up to version 1.2 there were notifications. This takes away what an update may have left behind.
-        with(app.getSystemService(NotificationManager::class.java)) { cancelAll(); notificationChannels.forEach { deleteNotificationChannel(it.id) } }
         app.scope.launch {
             combine(app.listener.showing, app.listener.search, app.listener.resting, app.history.changes) { _, _, _, _ -> }.collect {
                 TileService.requestListeningState(app, ComponentName(app, SongTile::class.java))
@@ -35,13 +32,13 @@ class Surfaces(private val app: SongGlow) {
 
     companion object {
         suspend fun artwork(context: Context, song: Song, size: Int): Bitmap? {
-            val request = ImageRequest.Builder(context).data(song.artUrl ?: return null).size(size).allowHardware(false).build()
+            val request = ImageRequest.Builder(context).data(Edition.cover(song) ?: return null).size(size).allowHardware(false).build()
             return (context.imageLoader.execute(request) as? SuccessResult)?.image?.toBitmap()
         }
     }
 }
 
-/** Buttons pressed on the widget. */
+/** Buttons pressed on the widget, and the listener's second alarm. */
 class Actions : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.songGlow
@@ -50,13 +47,15 @@ class Actions : BroadcastReceiver() {
                 val id = intent.getLongExtra(EXTRA_SONG, 0)
                 app.history.song(id)?.let { app.history.setFavorite(id, !it.isFavorite) }
             }
-            SEARCH -> if (EarService.running) app.listener.search()
+            SEARCH -> if (app.listener.attached) app.listener.search()
+            CHECK -> app.listener.rang()
         }
     }
 
     companion object {
         const val FAVORITE = "dev.earshot.FAVORITE"
         const val SEARCH = "dev.earshot.SEARCH_NOW"
+        const val CHECK = "dev.earshot.CHECK"
         private const val EXTRA_SONG = "song"
 
         fun pending(context: Context, action: String, song: Long = 0): PendingIntent = PendingIntent.getBroadcast(

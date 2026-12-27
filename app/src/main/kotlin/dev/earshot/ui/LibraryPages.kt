@@ -86,7 +86,10 @@ fun LibraryPage(nav: Nav) {
             { SwitchRow(it, stringResource(R.string.library_update), stringResource(R.string.library_update_text), app.prefs.library) { on -> app.prefs.library = on; LibraryUpdate.arrange(context) } },
             { SettingRow(it, stringResource(R.string.region), regionName(app.country()) + if (app.prefs.region.isEmpty()) " " + stringResource(R.string.automatic) else "", onClick = { choosing = true }) },
             { SettingRow(it, stringResource(R.string.library_all), onClick = { nav.open(Page.Songs) }) { Glyph(R.drawable.ic_next, null, tint = look.inkSoft) } },
-            { SettingRow(it, stringResource(R.string.library_forget), stringResource(R.string.library_forget_text), onClick = { app.forgetHeard() }) },
+            // Only songs that were looked up are learned.
+            *(if (app.facts == null) emptyArray() else arrayOf<@Composable (Shape) -> Unit>({
+                SettingRow(it, stringResource(R.string.library_forget), stringResource(R.string.library_forget_text), onClick = { app.forgetHeard() })
+            })),
         )
 
         // What is on the phone comes first, then everything else by name.

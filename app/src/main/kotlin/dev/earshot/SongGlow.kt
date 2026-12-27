@@ -15,7 +15,6 @@ import dev.earshot.data.Library
 import dev.earshot.data.LibraryUpdate
 import dev.earshot.data.Prefs
 import dev.earshot.data.SongFacts
-import dev.earshot.engine.CloudLookup
 import dev.earshot.listen.Listener
 import dev.earshot.surface.Surfaces
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +31,9 @@ class SongGlow : Application(), SingletonImageLoader.Factory {
     lateinit var library: Library private set
     lateinit var listener: Listener private set
     lateinit var surfaces: Surfaces private set
-    lateinit var facts: SongFacts private set
+    /** Null in an edition that looks nothing up. */
+    var facts: SongFacts? = null
+        private set
     /** Set from inside the app only: the next time its screen comes up, look for a song right away. */
     var searchWanted = false
 
@@ -41,13 +42,21 @@ class SongGlow : Application(), SingletonImageLoader.Factory {
         prefs = Prefs(this)
         history = History(this)
         library = Library(this, prefs)
-        facts = SongFacts(history, ::country)
-        listener = Listener(this, prefs, history, library, facts, CloudLookup(country = ::country))
+        facts = Edition.facts(this)
+        listener = Listener(this, prefs, history, library, facts, Edition.lookup(this))
         surfaces = Surfaces(this)
+        Edition.start(this)
         scope.launch(Dispatchers.IO) {
+            history.tidy()
             library.open()
             LibraryUpdate.arrange(this@SongGlow)
         }
+    }
+
+    /** Settings changed, or what Android allows the app may have. Only for while it is on the screen. */
+    fun refresh() {
+        Edition.follow(this)
+        listener.refreshSoon()
     }
 
     /** Two-letter country for the song library and the catalogue: the chosen one, else the network's, else the language's. */
@@ -73,6 +82,7 @@ class SongGlow : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
         .crossfade(true)
+        .components { with(Edition) { addCovers() } }
         .diskCache { DiskCache.Builder().directory(cacheDir.resolve("artwork")).maxSizeBytes(80L * 1024 * 1024).build() }
         .build()
 }

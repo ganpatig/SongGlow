@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         // Coming back from the settings app may have changed what we are allowed to do.
-        songGlow.listener.refreshSoon()
+        songGlow.refresh()
     }
 
     override fun onSaveInstanceState(out: Bundle) {

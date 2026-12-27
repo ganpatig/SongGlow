@@ -113,7 +113,7 @@ class Download(private val vet: (String) -> String? = Vetted::download, private 
             c.connectTimeout = TIMEOUT
             c.readTimeout = TIMEOUT
             // Left alone, Android would tell every server which phone this is.
-            c.setRequestProperty("User-Agent", "okhttp/4.12.0")
+            c.setRequestProperty("User-Agent", "SongGlow")
             c.setRequestProperty("Accept-Encoding", "identity")
             if (from > 0) c.setRequestProperty("Range", "bytes=$from-")
             when (val code = c.responseCode) {

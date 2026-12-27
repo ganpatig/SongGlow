@@ -6,6 +6,9 @@ shows up nowhere else: no notification, no icon in the status bar.
 
 **[Download the app](https://github.com/ganpatig/SongGlow/releases/latest)**
 
+This page is about the edition offered here. The one made for Google Play is built from the same source and
+[differs in a few points](#the-edition-for-google-play).
+
 <p>
   <img src="docs/always-on.png" width="30%" alt="Always On Display with the song at the bottom">
   <img src="docs/lock-screen.jpg" width="30%" alt="Lock screen with the song below the lock">
@@ -78,7 +81,7 @@ country come from this repository.
 | Unrestricted battery use | on Samsung phones and before Android 17 | Samsung's system freezes apps in the background and makes no exception for accessibility services. Elsewhere, checks run on time without it |
 | Notification access | only for "Songs on this phone" | To learn what a music app is playing. Set up to receive no notifications |
 | Internet, network state | no | The lookup, covers and songs for your country |
-| Wake lock | no | To finish a check before the phone falls asleep again |
+| Wake lock | no | To finish a check before the phone falls asleep again, and to keep the lock screen on for a moment after a tap on the song |
 
 Nothing else is declared. If a phone holds back checks for long, the app notices and says so in its own screens, so the
 battery setting can also be left out and allowed later.
@@ -103,14 +106,33 @@ battery setting can also be left out and allowed later.
 - On the lock screen the song makes way as soon as the screen is touched anywhere else, so it can never cover the PIN pad.
   It is back the next time the screen turns on.
 
+## The edition for Google Play
+
+It has a package name of its own, `com.songglow`, so both can be on a phone at the same time. What is different:
+
+| | From here (`dev.earshot`) | From Google Play (`com.songglow`) |
+| --- | --- | --- |
+| Songs it knows | The ones on the phone, and all that the online lookup finds | Only the ones on the phone |
+| Covers | The real ones | Painted by the app, one for every song |
+| Listens in the background | Through its accessibility service | Through a foreground service for the microphone. Android lists the app among the active ones while it runs |
+| The accessibility service | Listens, and draws on the lock screen and Always On Display | Only draws |
+| After a restart of the phone | Goes on by itself | Waits for one tap, on the lock screen for example |
+| Battery use | Asks for "unrestricted" where the phone would hold it back | Doesn't ask |
+| Before it listens or draws for the first time | Asks for Android's permissions | Also explains on a page of its own what it will do, and asks whether you agree |
+| Songs played on the phone itself | Can be kept in the history | Not offered |
+
+What the Google Play edition does with your data is in its [privacy policy](https://ganpatig.github.io/SongGlow/privacy/).
+
 ## For developers
 
-Needs JDK 17 and the Android SDK (platform 37.2, NDK 30, CMake 4.1.2).
+Needs JDK 17 and the Android SDK (platform 37.2, NDK 30, CMake 4.1.2). `Full` is the edition offered here, `Play` the one
+for Google Play. What only one of them has is in `app/src/full` or `app/src/play`.
 
 ```
-./gradlew :app:assembleDebug     # to try it
-./gradlew :app:assembleRelease   # signed if signing.properties exists
-./gradlew :app:assembleRehearsal # the release build, able to listen to a computer instead of the microphone
+./gradlew :app:assembleFullDebug     # to try it
+./gradlew :app:assembleFullRelease   # signed if signing.properties exists
+./gradlew :app:assembleFullRehearsal # the release build, able to listen to a computer instead of the microphone
+./gradlew :app:bundlePlayRelease     # the file for Google Play
 ./gradlew :engine:test :packs:test
 ```
 

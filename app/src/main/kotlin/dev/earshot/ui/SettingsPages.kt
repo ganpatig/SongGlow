@@ -69,16 +69,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.earshot.BuildConfig
+import dev.earshot.Edition
 import dev.earshot.SongGlow
 import dev.earshot.R
 import dev.earshot.data.History
 import dev.earshot.data.LockPlace
 import dev.earshot.songGlow
 import dev.earshot.engine.Pace
-import dev.earshot.listen.EarService
 import dev.earshot.listen.Resting
-import dev.earshot.music.DeviceMusic
 import dev.earshot.music.MusicApps
+import dev.earshot.surface.LineService
 import dev.earshot.surface.SongWidget
 import java.time.LocalDate
 import java.util.Locale
@@ -98,7 +98,9 @@ fun SettingsPage(nav: Nav) {
     var choosing by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    fun change(action: () -> Unit) { action(); app.listener.refreshSoon() }
+    fun change(action: () -> Unit) { action(); app.refresh() }
+    // Where listening does not depend on the accessibility service, the lock screen may be all that is missing.
+    val lines = remember(visits, ticks) { !Edition.EXPLAINS_FIRST || LineService.isOn(context) && prefs.agreedToDraw }
 
     PageColumn(stringResource(R.string.settings), nav::back, end = {
         Box {
@@ -111,18 +113,26 @@ fun SettingsPage(nav: Nav) {
         }
     }) {
         StrongLine(stringResource(R.string.settings_intro), Modifier.padding(bottom = 18.dp))
-        MainSwitch(prefs.enabled) { on ->
-            change { prefs.enabled = on }
+        MainSwitch(prefs.enabled && prefs.agreedToListen) { on ->
+            if (on && !prefs.agreedToListen) nav.open(Page.AskToListen) else change { prefs.enabled = on }
         }
         Status(app, visits, nav)
 
         Group(null,
             { SettingRow(it, stringResource(R.string.music_service), MusicApps.chosen(context, prefs.musicApp)?.name ?: stringResource(R.string.none_installed), onClick = { choosing = true }) },
         )
+        val shown = prefs.lockScreen && lines
+        val stopped by rememberStopped(visits)
         Group(stringResource(R.string.lock_screen),
-            { SwitchRow(it, stringResource(R.string.lock_show), stringResource(R.string.lock_show_text), prefs.lockScreen) { on -> prefs.lockScreen = on } },
-            { SwitchRow(it, stringResource(R.string.always_on), stringResource(R.string.always_on_text), prefs.alwaysOn && prefs.lockScreen, prefs.lockScreen) { on -> prefs.alwaysOn = on } },
-            { SwitchRow(it, stringResource(R.string.lock_search), stringResource(R.string.lock_search_text), prefs.lockSearchButton && prefs.lockScreen, prefs.lockScreen) { on -> prefs.lockSearchButton = on } },
+            *(if (lines && !stopped) emptyArray() else arrayOf<@Composable (Shape) -> Unit>({
+                SettingRow(
+                    it, stringResource(if (lines) R.string.lock_stopped else R.string.lock_setup), stringResource(if (lines) R.string.lock_stopped_text else R.string.lock_setup_text), R.drawable.ic_lock,
+                    onClick = { if (lines) context.openAccessibility() else askToDraw(context, nav) },
+                ) { Glyph(R.drawable.ic_next, null, tint = look.inkSoft) }
+            })),
+            { SwitchRow(it, stringResource(R.string.lock_show), stringResource(R.string.lock_show_text), shown, lines) { on -> prefs.lockScreen = on } },
+            { SwitchRow(it, stringResource(R.string.always_on), stringResource(R.string.always_on_text), prefs.alwaysOn && shown, shown) { on -> prefs.alwaysOn = on } },
+            { SwitchRow(it, stringResource(R.string.lock_search), stringResource(R.string.lock_search_text), prefs.lockSearchButton && shown, shown) { on -> prefs.lockSearchButton = on } },
             { PositionRow(it, app) },
             { SwitchRow(it, stringResource(R.string.search_on_open), stringResource(R.string.search_on_open_text), prefs.searchOnOpen) { on -> prefs.searchOnOpen = on } },
         )
@@ -135,15 +145,7 @@ fun SettingsPage(nav: Nav) {
                 val known by app.library.size.collectAsStateWithLifecycle()
                 SettingRow(it, stringResource(R.string.library), pluralStringResource(R.plurals.library_songs, known, known), onClick = { nav.open(Page.Library) }) { Glyph(R.drawable.ic_next, null, tint = look.inkSoft) }
             },
-            { SwitchRow(it, stringResource(R.string.cloud), stringResource(R.string.cloud_text), prefs.cloud) { on -> change { prefs.cloud = on } } },
-            { SwitchRow(it, stringResource(R.string.cloud_mobile), stringResource(R.string.cloud_mobile_text), prefs.cloud && prefs.cloudOnMobile, prefs.cloud) { on -> change { prefs.cloudOnMobile = on } } },
-            {
-                val allowed = remember(visits) { DeviceMusic.isAllowed(context) }
-                SwitchRow(it, stringResource(R.string.device_music), stringResource(R.string.device_music_text), prefs.deviceMusic && allowed) { on ->
-                    prefs.deviceMusic = on
-                    if (on && !allowed) context.openSettings(DeviceMusic.permissionScreen(context))
-                }
-            },
+            *moreRecognition(app, visits, ::change),
         )
         Group(stringResource(R.string.battery),
             { PaceRow(it, prefs.pace) { pace -> change { prefs.pace = pace } } },
@@ -200,6 +202,7 @@ private fun MainSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
 private fun Status(app: SongGlow, visits: Int, nav: Nav) {
     val resting by app.listener.resting.collectAsStateWithLifecycle()
     val ticks by app.prefs.changes.collectAsStateWithLifecycle()
+    if (!app.prefs.agreedToListen) return Paragraph(stringResource(R.string.rest_by_hand), Modifier.padding(top = 12.dp))
     if (resting == Resting.NO_PERMISSION || resting == Resting.NOT_SET_UP) {
         return Notice(stringResource(R.string.setup_needed), stringResource(R.string.setup_needed_text)) { nav.open(Page.Setup) }
     }
@@ -412,16 +415,12 @@ fun PrivacyPage(nav: Nav) {
     var visits by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { visits++ }
     val mic = remember(visits) { context.mayUseMicrophone() }
-    val access = remember(visits) { EarService.isOn(context) }
-    val battery = remember(visits) { context.isUnrestricted() }
-    val needed = remember(visits) { needsUnrestricted || context.songGlow.prefs.heldLately(unrestricted = false) > 0 }
-    val songs = remember(visits) { DeviceMusic.isAllowed(context) }
+    val access = remember(visits) { LineService.isOn(context) }
     PageColumn(stringResource(R.string.privacy), nav::back) {
         Group(stringResource(R.string.may_use),
-            { Allowed(it, R.drawable.ic_mic, R.string.setup_mic, R.string.may_use_mic, mic) { context.openAppInfo() } },
-            { Allowed(it, R.drawable.ic_lock, R.string.may_use_access, R.string.may_use_access_text, access) { context.openAccessibility() } },
-            { Allowed(it, R.drawable.ic_battery, R.string.setup_battery, if (needed) R.string.may_use_battery else R.string.may_use_battery_not, battery) { if (battery) context.openAppInfo() else context.askForUnrestricted() } },
-            { Allowed(it, R.drawable.ic_headphones, R.string.device_music, R.string.may_use_songs, songs) { context.openSettings(DeviceMusic.permissionScreen(context)) } },
+            { Allowed(it, R.drawable.ic_mic, R.string.microphone, R.string.may_use_mic, mic) { context.openAppInfo() } },
+            { Allowed(it, R.drawable.ic_lock, R.string.may_use_access, R.string.may_use_access_text, access) { if (access) context.openAccessibility() else askToDraw(context, nav) } },
+            *moreAllowed(context, visits),
         )
         Paragraph(stringResource(R.string.never_asks), Modifier.padding(top = 12.dp))
         Group(null, {
@@ -434,12 +433,13 @@ fun PrivacyPage(nav: Nav) {
             StrongLine(stringResource(title), Modifier.padding(top = 18.dp))
             Paragraph(stringResource(text), Modifier.padding(top = 6.dp))
         }
+        PolicyLink()
     }
 }
 
 /** One thing Android lets the app do, whether it currently may, and the way to the system's own switch for it. */
 @Composable
-private fun Allowed(shape: Shape, icon: Int, title: Int, text: Int, on: Boolean, onClick: () -> Unit) =
+internal fun Allowed(shape: Shape, icon: Int, title: Int, text: Int, on: Boolean, onClick: () -> Unit) =
     SettingRow(shape, stringResource(title), stringResource(text), icon, onClick = onClick) {
         Text(stringResource(if (on) R.string.on else R.string.off), color = if (on) look.accent else look.inkSoft, style = MaterialTheme.typography.labelLarge)
     }
@@ -448,7 +448,7 @@ private fun Allowed(shape: Shape, icon: Int, title: Int, text: Int, on: Boolean,
 fun LicencesPage(nav: Nav) {
     PageColumn(stringResource(R.string.licences), nav::back) {
         Paragraph(stringResource(R.string.licences_own), Modifier.padding(bottom = 10.dp))
-        Group(null, *LICENCES.map { (name, text) -> @Composable { shape: Shape -> SettingRow(shape, name, text) } }.toTypedArray())
+        Group(null, *(LICENCES + Edition.licences).map { (name, text) -> @Composable { shape: Shape -> SettingRow(shape, name, text) } }.toTypedArray())
     }
 }
 
@@ -462,7 +462,5 @@ private val LICENCES = listOf(
     "LiteRT" to "Runs both networks on the phone. Apache 2.0",
     "Jetpack Compose and AndroidX" to "The Android Open Source Project. Apache 2.0",
     "Kotlin and kotlinx.coroutines" to "JetBrains and contributors. Apache 2.0",
-    "Coil" to "Loads artwork. Coil Contributors. Apache 2.0",
-    "OkHttp and Okio" to "Square, Inc. Apache 2.0",
     "Material Icons" to "Google. Apache 2.0",
 )

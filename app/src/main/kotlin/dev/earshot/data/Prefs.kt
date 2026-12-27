@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.content.edit
+import dev.earshot.Edition
 import dev.earshot.engine.Pace
 import kotlin.math.roundToInt
 import kotlin.properties.ReadWriteProperty
@@ -36,6 +37,10 @@ class Prefs(context: Context) {
     /** The main switch. */
     var enabled by flag("enabled", true)
     var setupDone by flag("setupDone", false)
+
+    /** What the person has said yes to in the app itself, where it explains things first. Elsewhere Android's own questions do. */
+    var agreedToListen by flag("agreedToListen", !Edition.EXPLAINS_FIRST)
+    var agreedToDraw by flag("agreedToDraw", !Edition.EXPLAINS_FIRST)
 
     var lockScreen by flag("lockScreen", true)
     /** Keeps the song up, dimmed, while the screen is off. */

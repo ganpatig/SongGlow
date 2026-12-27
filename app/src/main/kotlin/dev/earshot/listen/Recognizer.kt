@@ -7,11 +7,11 @@ import dev.earshot.BuildConfig
 import dev.earshot.data.Library
 import dev.earshot.data.Song
 import dev.earshot.data.songKey
-import dev.earshot.engine.CloudLookup
 import dev.earshot.engine.CloudSong
 import dev.earshot.engine.Fingerprint
 import dev.earshot.engine.Fingerprinter
 import dev.earshot.engine.LookupResult
+import dev.earshot.engine.SongLookup
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -65,7 +65,7 @@ sealed interface Round {
  *
  * Runs on the calling thread. Audio lives in memory only and is overwritten by the next round.
  */
-class Recognizer(private val context: Context, private val library: Library, private val cloud: CloudLookup) {
+class Recognizer(private val context: Context, private val library: Library, private val cloud: SongLookup) {
     private val gate by lazy { MusicGate(context) }
     private val network: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "songglow-lookup").apply { isDaemon = true } }
     private val audio = FloatArray(RATE * MAX_SECONDS)

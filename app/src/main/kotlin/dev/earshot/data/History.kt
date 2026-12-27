@@ -225,8 +225,8 @@ class History(context: Context) : SQLiteOpenHelper(context, "history.db", null, 
         ticks.value++
     }
 
-    /** Drops the details of songs that are neither in the history nor a favourite. */
-    private fun tidy() {
+    /** Drops the details of songs that are neither in the history nor a favourite. A song that lost its heart keeps them until the next start. */
+    fun tidy() {
         writableDatabase.execSQL("DELETE FROM song WHERE favorite IS NULL AND id NOT IN (SELECT song FROM play)")
     }
 

@@ -1,11 +1,7 @@
 package dev.earshot.ui
 
-import android.Manifest
-import android.annotation.SuppressLint
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -28,16 +24,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -53,13 +50,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.earshot.Edition
 import dev.earshot.R
 import dev.earshot.data.Getting
 import dev.earshot.data.LockPlace
 import dev.earshot.songGlow
 import dev.earshot.engine.PackIndex
-import dev.earshot.listen.EarService
 import dev.earshot.music.MusicApps
+import dev.earshot.surface.LineService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -74,9 +72,9 @@ fun SetupPage(nav: Nav) {
     var choosing by remember { mutableStateOf(false) }
     var skipped by rememberSaveable { mutableStateOf("") }
 
-    val askMic = rememberPermission(Manifest.permission.RECORD_AUDIO) { visits++; app.listener.refreshSoon() }
+    val askMic = rememberAskToListen(nav) { visits++; app.refresh() }
     val mic = remember(visits) { context.mayUseMicrophone() }
-    val access = remember(visits) { EarService.isOn(context) }
+    val access = remember(visits) { LineService.isOn(context) }
     val battery = remember(visits) { context.isUnrestricted() }
     val service = remember(ticks, visits) { app.prefs.musicApp.ifEmpty { null }?.let { MusicApps.chosen(context, it) } }
 
@@ -90,10 +88,10 @@ fun SetupPage(nav: Nav) {
     val get = rememberGetter()
 
     val steps = listOfNotNull(
-        Step("mic", R.drawable.ic_mic, R.string.setup_mic, stringResource(R.string.setup_mic_text), mic, R.string.allow, act = askMic),
-        Step("access", R.drawable.ic_lock, R.string.setup_access, stringResource(R.string.setup_access_text), access, R.string.open_settings) { context.openAccessibility() },
+        Step("mic", R.drawable.ic_mic, R.string.setup_mic, stringResource(R.string.setup_mic_text), mic && app.prefs.agreedToListen, R.string.setup_mic_button, act = askMic),
+        Step("access", R.drawable.ic_lock, R.string.setup_access, stringResource(R.string.setup_access_text), access && app.prefs.agreedToDraw, R.string.setup_access_button) { askToDraw(context, nav) },
         Step("battery", R.drawable.ic_battery, R.string.setup_battery, stringResource(R.string.setup_battery_text), battery, R.string.allow) { context.askForUnrestricted() }
-            .takeIf { battery || needsUnrestricted || app.prefs.heldLately(unrestricted = false) > 0 },
+            .takeIf { Edition.ASKS_FOR_BATTERY && (battery || needsUnrestricted || app.prefs.heldLately(unrestricted = false) > 0) },
         offer?.let {
             val text = stringResource(R.string.setup_songs_text, regionName(it.region), Formatter.formatShortFileSize(context, it.size))
             Step("songs", R.drawable.ic_library, R.string.setup_songs, text, it.region in here, R.string.pack_get, gettingText(getting[it.region]?.takeIf { g -> g is Getting.Loading })) { get(it.region) }
@@ -103,7 +101,7 @@ fun SetupPage(nav: Nav) {
     val next = steps.firstOrNull { !it.done && it.busy == null && it.id !in skipped.split(',') }
     val finish = {
         app.prefs.setupDone = true
-        app.listener.refreshSoon()
+        app.refresh()
         nav.back()
     }
 
@@ -116,14 +114,14 @@ fun SetupPage(nav: Nav) {
         Text(stringResource(R.string.setup_text), Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 22.dp), color = look.inkSoft, style = MaterialTheme.typography.bodyLarge)
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (step in steps) StepCard(step, open = step == next, onSkip = if (step.id == "mic") null else ({ skipped += ",${step.id}" })) {
+            for (step in steps) StepCard(step, open = step == next, onSkip = if (step.id == "mic" && !Edition.EXPLAINS_FIRST) null else ({ skipped += ",${step.id}" })) {
                 if (step.id == "access") AccessHelp()
             }
         }
-        Button(finish, Modifier.fillMaxWidth().padding(top = 22.dp).heightIn(min = 58.dp), enabled = mic) {
+        Button(finish, Modifier.fillMaxWidth().padding(top = 22.dp).heightIn(min = 58.dp), enabled = mic || Edition.EXPLAINS_FIRST) {
             Text(stringResource(if (next == null) R.string.setup_done else R.string.setup_finish), style = MaterialTheme.typography.titleMedium)
         }
-        if (!mic) Text(stringResource(R.string.setup_need_mic), Modifier.padding(12.dp), color = look.inkSoft, style = MaterialTheme.typography.bodyMedium)
+        if (!mic && !Edition.EXPLAINS_FIRST) Text(stringResource(R.string.setup_need_mic), Modifier.padding(12.dp), color = look.inkSoft, style = MaterialTheme.typography.bodyMedium)
     }
     if (choosing) MusicAppDialog(app) { choosing = false }
 }
@@ -159,20 +157,17 @@ private fun StepCard(step: Step, open: Boolean, onSkip: (() -> Unit)?, extra: @C
     }
 }
 
-/** Android holds back accessibility for apps that were not installed from a store, and hides the way around it well. */
+/** Whether the accessibility service is switched on but Android keeps it stopped. */
 @Composable
-private fun AccessHelp() {
+fun rememberStopped(visits: Int): State<Boolean> {
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(look.back).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.restricted_title), style = MaterialTheme.typography.titleSmall)
-        Text(stringResource(R.string.restricted_text), color = look.inkSoft, style = MaterialTheme.typography.bodyMedium)
-        FilledTonalButton({ context.openAppInfo() }) { Text(stringResource(R.string.open_app_info)) }
-    }
+    val running by LineService.running.collectAsStateWithLifecycle()
+    return produceState(false, visits, running) { value = false; LineService.awaitStopped(context); value = true }
 }
 
 /** Opens the accessibility list, with our entry highlighted on phones that support it. */
 fun Context.openAccessibility() {
-    val me = ComponentName(this, EarService::class.java).flattenToString()
+    val me = LineService.name(this).flattenToString()
     openSettings(
         Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(":settings:fragment_args_key", me)
             .putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", me) })
@@ -186,6 +181,3 @@ fun Context.openAccessibility() {
 val needsUnrestricted = LockPlace.onGalaxy || Build.VERSION.SDK_INT < 37
 
 fun Context.isUnrestricted() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-
-@SuppressLint("BatteryLife") // Listening on a schedule is the whole point of this app.
-fun Context.askForUnrestricted() = openSettings(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))

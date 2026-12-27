@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">SongGlow</string>
     <string name="tap_to_see">Tap to see what\'s playing</string>
+    <string name="tap_to_resume">Tap to start listening again</string>
     <string name="identifying">Identifying song…</string>
     <string name="identifying_short">Identifying…</string>
     <string name="tile_hint">Tap to identify</string>
@@ -92,8 +93,13 @@
     <string name="lock_screen">Lock screen and Always On Display</string>
     <string name="lock_search">Show search button on lock screen</string>
     <string name="lock_search_text">“Tap to see what\'s playing”, shown while no song is playing</string>
+    <string name="lock_setup">Not switched on yet</string>
+    <string name="lock_setup_text">Tap to see what this needs</string>
+    <string name="lock_stopped">Android has stopped this</string>
+    <string name="lock_stopped_text">Tap, then switch SongGlow off and on again there</string>
     <string name="lock_show">Show songs on the lock screen</string>
     <string name="lock_show_text">Tap a song there for its cover, the heart and your music app</string>
+    <string name="microphone">Microphone</string>
     <string name="may_use">What this app may use</string>
     <string name="may_use_access">Accessibility</string>
     <string name="may_use_access_text">The only way onto the Always On Display, and what lets it listen while the screen is off. It can\'t read your screen or tap on anything.</string>
@@ -150,6 +156,7 @@
     <string name="remove_song">Remove from favorites and history</string>
     <string name="removed_song">Song removed</string>
     <string name="removed_history">Removed from history</string>
+    <string name="rest_by_hand">SongGlow listens only when you ask it to. Switch it on to have songs found by themselves.</string>
     <string name="rest_call">Paused during your call</string>
     <string name="rest_low">Paused until the battery is charged</string>
     <string name="rest_mic_busy">Waiting for another app to finish with the microphone</string>
@@ -165,6 +172,7 @@
     <string name="settings">Settings</string>
     <string name="settings_intro">Find out what\'s playing around you and on this device</string>
     <string name="setup_access">Listen in the background</string>
+    <string name="setup_access_button">Open settings</string>
     <string name="setup_access_text">Turn on SongGlow under Accessibility › Installed apps. Only this kind of service may draw on the Always On Display and listen while the screen is off.\n\nAndroid will warn that it gets “full control” of your phone. It says that about every app in this list. SongGlow has left those abilities out: it can\'t read your screen or tap on anything, and isn\'t told what you type.</string>
     <string name="setup_again">Permissions and setup</string>
     <string name="setup_battery">Unrestricted battery use</string>
@@ -172,6 +180,7 @@
     <string name="setup_done">Done</string>
     <string name="setup_finish">Finish</string>
     <string name="setup_mic">Microphone</string>
+    <string name="setup_mic_button">Allow</string>
     <string name="setup_mic_text">To hear the music around you. Choose “While using the app”.</string>
     <string name="setup_need_mic">SongGlow needs the microphone to work.</string>
     <string name="setup_needed">SongGlow can\'t listen on its own yet</string>
@@ -198,6 +207,7 @@
     <string name="today">Today</string>
     <string name="trouble_held">Your phone keeps pausing SongGlow</string>
     <string name="trouble_off">SongGlow is switched off</string>
+    <string name="trouble_stopped">Songs are missing on your lock screen</string>
     <string name="trouble_setup">Finish setup to find songs automatically</string>
     <string name="undo">Undo</string>
     <string name="usage_line">%1$d checks, %2$d songs named (%3$d on this phone), %4$d online lookups</string>

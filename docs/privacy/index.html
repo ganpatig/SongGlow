@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SongGlow Privacy Policy</title>
+<meta name="description" content="What the Android app SongGlow does with your microphone and your data. In short: everything stays on your phone.">
+<style>
+  :root { color-scheme: light dark; --back: #f6f8ff; --card: #ffffff; --ink: #14203c; --soft: #4b5876; --line: #dbe2f4; --blue: #2f62e6; }
+  @media (prefers-color-scheme: dark) { :root { --back: #0a1024; --card: #121b38; --ink: #e8edff; --soft: #aab6d8; --line: #24304f; --blue: #8fb0ff; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--back); color: var(--ink); font: 1.0625rem/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 44rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
+  header { display: flex; gap: 1rem; align-items: center; margin-bottom: 1.5rem; }
+  header svg { flex: none; width: 4rem; height: 4rem; border-radius: 1.1rem; }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0; letter-spacing: -.01em; }
+  h2 { font-size: 1.25rem; line-height: 1.3; margin: 2.5rem 0 .5rem; }
+  p, ul { margin: .6rem 0; }
+  ul { padding-left: 1.25rem; }
+  li { margin: .3rem 0; }
+  a { color: var(--blue); }
+  .date { color: var(--soft); margin: .25rem 0 0; }
+  .short { background: var(--card); border: 1px solid var(--line); border-radius: 1rem; padding: 1.1rem 1.25rem; }
+  .short p { margin: 0; }
+  table { width: 100%; border-collapse: collapse; margin: .8rem 0; }
+  th, td { text-align: left; vertical-align: top; padding: .6rem .75rem .6rem 0; border-bottom: 1px solid var(--line); }
+  th { color: var(--soft); font-weight: 600; font-size: .95rem; }
+  td:first-child { min-width: 9.5rem; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <svg viewBox="18 18 72 72" role="img" aria-label="SongGlow">
+    <defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b8dff"/><stop offset="1" stop-color="#2f62e6"/></linearGradient></defs>
+    <rect x="18" y="18" width="72" height="72" fill="url(#b)"/>
+    <g transform="translate(27.6 28.3) scale(2.05)" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="8.1" cy="17.2" r="3.5" fill="#fff" stroke="none"/><path d="M10.6 17.2V4.4M15 9.2v6.4M19.1 11.2v2.4"/>
+    </g>
+  </svg>
+  <div>
+    <h1>SongGlow Privacy Policy</h1>
+    <p class="date">Effective December 27, 2026</p>
+  </div>
+</header>
+
+<div class="short">
+  <p>SongGlow names the songs playing around you. It does that on your phone, with songs that are stored on your phone. The sound around you never leaves it, and the developer doesn't collect, receive or share anything about you. There is no account, no advertising and no tracking.</p>
+</div>
+
+<p>This policy is for the Android app SongGlow on Google Play (package <code>com.songglow</code>).</p>
+
+<h2>Microphone</h2>
+<p>SongGlow uses the microphone to recognize music, and for nothing else.</p>
+<ul>
+  <li><strong>By itself, in the background.</strong> Only if you agreed to it in the app. While the screen is off, it then listens for about a second each minute. When it hears music, it goes on for up to twelve seconds to find out which song it is. There is a setting that lets it do this while the screen is on, too. It is off unless you turn it on.</li>
+  <li><strong>When you ask.</strong> If you tap to find a song, it listens for up to twelve seconds.</li>
+</ul>
+<p>The sound is analyzed in your phone's memory and forgotten at once. It is never saved, sent or shared. You can turn off listening in the background at any time: with the switch in the app's settings, in Android's list of active apps, or by taking away the microphone permission.</p>
+
+<h2>Accessibility service</h2>
+<p>If you agree to it in the app and then switch it on in Android's settings, SongGlow uses Android's AccessibilityService API to show the song that is playing on your lock screen and Always On Display. Android lets no other kind of app draw there.</p>
+<p>While the phone is locked, Android tells this service which app or window comes to the front, and its title. SongGlow uses that only to hide the song when something covers the lock screen, such as the PIN pad, the camera or a call. None of it is saved, sent or shared.</p>
+<p>The service can't read your screen, see what you type or tap on anything. SongGlow has not asked Android for any of that. The service is optional, and you can switch it off at any time in Android's accessibility settings.</p>
+
+<h2>What is kept on your phone</h2>
+<ul>
+  <li>The songs SongGlow found, with date and time, and the ones you marked as favorites</li>
+  <li>Your settings</li>
+  <li>How often and how long it listened each day, which you can look up in its settings</li>
+  <li>The songs it can recognize</li>
+</ul>
+<p>Other apps can't get at any of this. It stays until you delete it: “Clear history” deletes every song and time but your favorites, and a tap on the heart removes a favorite. Uninstalling SongGlow, or clearing its storage in Android's settings, deletes everything.</p>
+<p>If Android's backup is on, Android includes your history, favorites and settings in your own backup, and only if that backup is encrypted with your screen lock. The developer can't see it.</p>
+
+<h2>What goes over the internet</h2>
+<p>SongGlow goes online for one thing: to download the songs it can recognize. It gets those for your country from the app's page on GitHub, and now and then looks for newer ones there. It does this on Wi-Fi, unless you allow it to use mobile data.</p>
+<p>To choose your country, the app looks at the mobile network, the SIM card or the language your phone is set to. That happens on the phone. It does not use your location, and you can choose another country yourself.</p>
+<p>As with any download, GitHub sees your internet address and which file you get. The <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a> says what GitHub does with that. All that the developer learns is how many times each file was downloaded in total.</p>
+
+<h2>When you pass a song on</h2>
+<p>When you play a song in a music app, share it or look it up on the web, SongGlow hands its title and artist to the app you chose. From there on, that app's own policy applies.</p>
+
+<h2>Permissions</h2>
+<table>
+  <tr><th>Permission</th><th>What it is for</th></tr>
+  <tr><td>Microphone</td><td>To hear the music</td></tr>
+  <tr><td>Foreground service (microphone)</td><td>To listen while the app is closed, if you agreed to it. Android lists SongGlow as an active app while it does</td></tr>
+  <tr><td>Internet, network state</td><td>To download songs, and to tell Wi-Fi from mobile data</td></tr>
+  <tr><td>Keep the phone awake</td><td>To finish a check before the phone falls asleep again, and to keep the lock screen on for a moment after you tap the song there</td></tr>
+</table>
+
+<h2>Google Play</h2>
+<p>Google Play installs and updates the app. If you share usage and diagnostics with Google in Android's settings, Google shows the developer summed-up figures, such as the number of installs and crash reports. There is nothing in SongGlow itself that measures or reports how you use it.</p>
+
+<h2>Security</h2>
+<p>Every connection is encrypted, and downloaded songs are checked before they are used. What the app keeps is in its own protected storage on your phone.</p>
+
+<h2>Children</h2>
+<p>SongGlow is not directed at children. It does not collect personal data from anyone, whatever their age.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, the new version will be on this page with a new date. Earlier versions can be seen in the <a href="https://github.com/ganpatig/SongGlow/commits/main/docs/privacy/index.html">public history of this page</a>.</p>
+
+<h2>Contact</h2>
+<p>Questions, or requests about your data: <a href="mailto:ganpati634@gmail.com">ganpati634@gmail.com</a></p>
+
+<h2>The edition on GitHub</h2>
+<p>There is another edition of SongGlow, offered only on <a href="https://github.com/ganpatig/SongGlow">GitHub</a> (package <code>dev.earshot</code>). It can also look up songs online. This policy is not for that edition: its page says what it sends.</p>
+</main>
+</body>
+</html>

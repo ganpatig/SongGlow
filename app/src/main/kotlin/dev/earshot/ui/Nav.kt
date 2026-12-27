@@ -12,6 +12,9 @@ enum class Tab { LISTEN, HISTORY, FAVORITES }
 /** A screen that opens on top of the tabs. */
 sealed interface Page {
     data object Setup : Page
+    /** Explain what the app is about to ask for, and why. Only in the edition that does so: see AskPage. */
+    data object AskToListen : Page
+    data object AskToDraw : Page
     data object Settings : Page
     data object Library : Page
     data object Songs : Page
@@ -55,6 +58,6 @@ class Nav {
     }
 
     private companion object {
-        val PLAIN = listOf(Page.Setup, Page.Settings, Page.Library, Page.Songs, Page.Battery, Page.Privacy, Page.Licences)
+        val PLAIN = listOf(Page.Setup, Page.AskToListen, Page.AskToDraw, Page.Settings, Page.Library, Page.Songs, Page.Battery, Page.Privacy, Page.Licences)
     }
 }

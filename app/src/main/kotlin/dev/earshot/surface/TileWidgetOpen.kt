@@ -20,7 +20,6 @@ import dev.earshot.MainActivity
 import dev.earshot.R
 import dev.earshot.data.Song
 import dev.earshot.songGlow
-import dev.earshot.listen.EarService
 import dev.earshot.listen.Search
 import dev.earshot.music.MusicApps
 import kotlinx.coroutines.CoroutineScope
@@ -40,13 +39,14 @@ class SongTile : TileService() {
         scope?.cancel()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { s ->
             s.launch {
-                combine(app.listener.showing, app.listener.search, app.history.changes) { showing, search, _ -> showing to search }.collect { (showing, search) ->
+                combine(app.listener.showing, app.listener.search, app.listener.tapNeeded, app.history.changes) { showing, search, _, _ -> showing to search }.collect { (showing, search) ->
                     val last = showing?.song ?: app.history.latest()?.song
                     val tile = qsTile ?: return@collect
                     tile.state = if (search == Search.Listening) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
                     when {
                         search == Search.Listening -> tile.say(getString(R.string.identifying_short), null)
                         search is Search.Nothing -> tile.say(getString(R.string.app_name), getString(search.why.message))
+                        app.listener.needsTap -> tile.say(getString(R.string.app_name), getString(R.string.tap_to_resume))
                         last != null -> tile.say(last.title, last.artist)
                         else -> tile.say(getString(R.string.app_name), getString(R.string.tile_hint))
                     }
@@ -63,8 +63,8 @@ class SongTile : TileService() {
 
     @SuppressLint("StartActivityAndCollapseDeprecated") // Only on Android 13, which has nothing else.
     override fun onClick() {
-        if (EarService.running) return songGlow.listener.search()
-        // Without the accessibility service Android only lets the open app listen.
+        if (songGlow.listener.attached) return songGlow.listener.search()
+        // Without a service that allows more, Android only lets the open app listen.
         if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(OpenActivity.pendingSearch(this))
         else @Suppress("DEPRECATION") startActivityAndCollapse(OpenActivity.search(this))
     }
@@ -95,12 +95,13 @@ class SongWidget : AppWidgetProvider() {
         }
 
         private fun views(context: Context, layout: Int, song: Song?, search: Search, live: Boolean) = RemoteViews(context.packageName, layout).apply {
-            setOnClickPendingIntent(R.id.search, if (EarService.running) Actions.pending(context, Actions.SEARCH) else OpenActivity.pendingSearch(context))
+            setOnClickPendingIntent(R.id.search, if (context.songGlow.listener.attached) Actions.pending(context, Actions.SEARCH) else OpenActivity.pendingSearch(context))
             setImageViewResource(R.id.search, if (search == Search.Listening) R.drawable.ic_wave else R.drawable.ic_note)
             if (layout == R.layout.widget_small) return@apply
             val text = when {
                 search == Search.Listening -> context.getString(R.string.identifying) to ""
                 search is Search.Nothing -> context.getString(search.why.message) to ""
+                context.songGlow.listener.needsTap -> context.getString(R.string.tap_to_resume) to ""
                 song == null -> context.getString(R.string.tap_to_see) to ""
                 else -> song.title to song.artist
             }

@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Size as CoilSize
+import dev.earshot.Edition
 import dev.earshot.R
 import dev.earshot.data.Song
 import dev.earshot.songGlow
@@ -208,7 +209,11 @@ private fun Trouble(nav: Nav) {
     val resting by app.listener.resting.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val held = remember(resting) { app.prefs.heldLately(context.isUnrestricted()) > 0 }
+    val stopped by rememberStopped(0)
     val (text, page) = when {
+        stopped -> R.string.trouble_stopped to Page.Settings
+        // Then it only ever listens when asked to, and that is fine.
+        !app.prefs.agreedToListen -> return
         resting == Resting.SWITCHED_OFF -> R.string.trouble_off to Page.Settings
         resting == Resting.NO_PERMISSION || resting == Resting.NOT_SET_UP -> R.string.trouble_setup to Page.Setup
         held -> R.string.trouble_held to Page.Settings
@@ -284,9 +289,10 @@ private fun NamedSong(song: Song, colors: CoverColors, playing: Boolean, onOpen:
 @Composable
 fun Backdrop(song: Song, colors: CoverColors) {
     val context = LocalContext.current
+    val cover = Edition.cover(song)
     Box(Modifier.fillMaxSize()) {
-        if (song.artUrl != null) AsyncImage(
-            remember(song.artUrl) { ImageRequest.Builder(context).data(song.artUrl).size(CoilSize(160, 160)).build() }, null,
+        if (cover != null) AsyncImage(
+            remember(cover) { ImageRequest.Builder(context).data(cover).size(CoilSize(160, 160)).build() }, null,
             Modifier.fillMaxSize().blur(28.dp), contentScale = ContentScale.Crop, alpha = 0.55f,
         )
         Box(

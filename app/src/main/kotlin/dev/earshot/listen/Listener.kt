@@ -26,6 +26,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import dev.earshot.BuildConfig
+import dev.earshot.Edition
 import dev.earshot.data.History
 import dev.earshot.data.How
 import dev.earshot.data.Library
@@ -33,15 +34,19 @@ import dev.earshot.data.Prefs
 import dev.earshot.data.Song
 import dev.earshot.data.SongFacts
 import dev.earshot.data.songKey
-import dev.earshot.engine.CloudLookup
 import dev.earshot.engine.CloudSong
 import dev.earshot.engine.Heard
 import dev.earshot.engine.ListenPlanner
 import dev.earshot.engine.LookupResult
 import dev.earshot.engine.SignatureCodec
+import dev.earshot.engine.SongLookup
+import dev.earshot.surface.Actions
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -77,19 +82,22 @@ enum class Resting {
 /**
  * Runs the show: wakes the phone for a moment when [ListenPlanner] says so, listens, and publishes what
  * was heard. Everything happens on one low-priority thread, and between rounds nothing runs at all.
+ *
+ * @param facts who completes songs, or null in an edition that has nobody to ask
+ * @param cloud who names songs the phone does not know, or null likewise
  */
 class Listener(
     private val app: Application,
     private val prefs: Prefs,
     private val history: History,
     private val library: Library,
-    private val facts: SongFacts,
-    private val cloud: CloudLookup = CloudLookup(),
+    private val facts: SongFacts?,
+    private val cloud: SongLookup?,
 ) {
     private val thread = HandlerThread("songglow", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
     private val handler = Handler(thread.looper)
     private val planner = ListenPlanner(prefs.pace)
-    private val recognizer = Recognizer(app, library, cloud)
+    private val recognizer = Recognizer(app, library, cloud ?: SongLookup { LookupResult.NoMatch })
 
     private val alarms = app.getSystemService(AlarmManager::class.java)
     private val power = app.getSystemService(PowerManager::class.java)
@@ -109,8 +117,9 @@ class Listener(
     private val _resting = MutableStateFlow(Resting.NOT_SET_UP)
     val resting: StateFlow<Resting> = _resting.asStateFlow()
 
-    /** Whether [EarService] is running, which is what allows the microphone while nobody is looking at the app. */
-    private var attached = false
+    /** Whether there is something that allows the microphone while nobody is looking at the app: a service, a different one in each edition. */
+    @Volatile var attached = false
+        private set
     private var watching = false
     @Volatile private var cancel = false
     private var misses = 0
@@ -124,9 +133,20 @@ class Listener(
 
     // ---- Who is keeping us alive ----
 
-    fun attach() { handler.post { attached = true; refresh() } }
+    fun attach() { attached = true; refreshSoon() }
 
-    fun detach() { handler.post { attached = false; refresh() } }
+    fun detach() { attached = false; refreshSoon() }
+
+    /** Whether the person wants SongGlow to listen by itself, and has allowed it. */
+    val wanted: Boolean get() = prefs.enabled && prefs.agreedToListen && mayRecord()
+
+    /**
+     * It should be listening, but only a tap can get it going again. That is so after a restart in an edition without
+     * an accessibility service to listen with: Android gives the microphone to an app that is on the screen, and lets it keep it.
+     */
+    val needsTap: Boolean get() = wanted && !attached
+    /** The same, as it changes. */
+    val tapNeeded: Flow<Boolean> = _resting.map { needsTap }.distinctUntilChanged()
 
     /** Settings changed, or a permission was granted. */
     fun refreshSoon() { handler.post(::refresh) }
@@ -147,18 +167,59 @@ class Listener(
     private val alarm = AlarmManager.OnAlarmListener { noticeDelay(); check() }
 
     /**
+     * Before Android 17 alarms are rationed, for all but the apps that may use the battery freely, and not every edition asks for
+     * that. A phone lying still lets seven through in an hour. An app that nobody has opened for a day or two gets one or two an
+     * hour, even while the phone is in use. That does not go for an app with a foreground service, but Android looks at what an
+     * app is running only when something happens to it, and remembers it for ten minutes: see [signOfLife].
+     */
+    private val rationed = Build.VERSION.SDK_INT < 37 && !Edition.ASKS_FOR_BATTERY
+
+    /** Runs when an alarm is overdue and the phone is awake anyway. It never wakes the phone. */
+    private val overdue = Runnable { noticeDelay(); check() }
+
+    /**
      * Sleeps until the next check. The alarm calls straight into this process, so no broadcast is sent and
      * nothing is held awake in between. Alarms like this need no permission. Android 17 has a version made for this that
-     * also fires while the phone dozes; before that it needs battery use set to Unrestricted, which setup asks for.
+     * also fires while the phone dozes; before that it needs battery use set to Unrestricted, which setup asks for where
+     * it may. Elsewhere a second alarm helps out, which a dozing phone lets through every nine minutes or so.
      */
     private fun schedule(delayMs: Long) {
-        val at = SystemClock.elapsedRealtime() + delayMs
+        val now = SystemClock.elapsedRealtime()
+        val at = now + delayMs
         due = at
         alarms.cancel(alarm)
         if (Build.VERSION.SDK_INT >= 37) {
             alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, TAG, { handler.post(it) }, alarm)
         } else {
             alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, TAG, alarm, handler)
+            if (rationed) {
+                // Spread out over the hour, or a dozing phone would use up its seven in the first ten minutes.
+                val second = if (power.isDeviceIdleMode) maxOf(at, now + IDLE_GAP) else at
+                alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, second, Actions.pending(app, Actions.CHECK))
+                handler.removeCallbacks(overdue)
+                handler.postDelayed(overdue, delayMs + SOON)
+            }
+        }
+    }
+
+    /** Makes Android notice that the app's service is running, so that it does not take the app for one that is no longer used. */
+    private fun signOfLife() { if (rationed) app.sendBroadcast(Intent(app, Actions::class.java)) }
+
+    /** The second alarm went off. Unless the phone dozes, the first one has already seen to everything. */
+    fun rang() {
+        wake.acquire(SOON)
+        handler.post {
+            if (!watching || SystemClock.elapsedRealtime() < due) return@post
+            noticeDelay()
+            check()
+        }
+    }
+
+    private fun stopClock() {
+        alarms.cancel(alarm)
+        if (rationed) {
+            alarms.cancel(Actions.pending(app, Actions.CHECK))
+            handler.removeCallbacks(overdue)
         }
     }
 
@@ -168,7 +229,7 @@ class Listener(
      */
     private fun noticeDelay() {
         val late = SystemClock.elapsedRealtime() - due
-        if (_resting.value != Resting.NO || due == missed || late < ON_HOLD) return
+        if (_resting.value != Resting.NO || due == missed || late < onHold) return
         missed = due
         prefs.held(late, power.isIgnoringBatteryOptimizations(app.packageName))
     }
@@ -178,7 +239,7 @@ class Listener(
         when (why) {
             Resting.MIC_BUSY, Resting.IN_CALL -> schedule(60_000)
             Resting.MIC_OFF, Resting.LOW_BATTERY -> schedule(10 * 60_000)
-            else -> alarms.cancel(alarm)
+            else -> stopClock()
         }
     }
 
@@ -224,6 +285,7 @@ class Listener(
         if (why != Resting.NO) return pause(why)
 
         wake.acquire(MOST_AWAKE)
+        signOfLife()
         // Deep asleep, a phone may ignore that and switch off before this check is through. Then this one carries on.
         schedule(IN_CASE)
         val before = _showing.value
@@ -268,7 +330,7 @@ class Listener(
                 misses = 0
                 round.busyForSeconds?.let { busyUntil = SystemClock.elapsedRealtime() + it * 1000 }
                 // Keep the fingerprint, so a song heard on the subway still makes it into the history.
-                if (round.retryLater && prefs.cloud) history.wait(System.currentTimeMillis(), SignatureCodec.encode(round.print))
+                if (round.retryLater && asksOthers) history.wait(System.currentTimeMillis(), SignatureCodec.encode(round.print))
                 forgetIfOver()
                 if (round.retryLater) Heard.MusicOffline else Heard.UnknownMusic
             }
@@ -296,7 +358,7 @@ class Listener(
         _showing.value = Showing(song, heardAt, endsAt(song, round))
         if (searching && _search.value == Search.Listening) _search.value = Search.Found(song)
         if ((song.durationMs == null || song.artUrl == null) && mayGoOnline()) {
-            facts.complete(song)?.let {
+            facts?.complete(song)?.let {
                 song = it
                 _showing.value = Showing(song, heardAt, endsAt(song, round))
             }
@@ -361,7 +423,7 @@ class Listener(
 
     private fun runSearch() {
         if (_search.value != Search.Listening) return
-        alarms.cancel(alarm)
+        stopClock()
         if (!mayRecord()) {
             _search.value = Search.Nothing(Search.Why.NO_PERMISSION)
             return
@@ -407,7 +469,7 @@ class Listener(
             when {
                 round.busyForSeconds != null -> Search.Why.BUSY
                 !round.retryLater -> Search.Why.NO_MATCH
-                !prefs.cloud -> Search.Why.NOT_HERE
+                !asksOthers -> Search.Why.NOT_HERE
                 !online() -> Search.Why.OFFLINE
                 !mayGoOnline() -> Search.Why.ON_WIFI
                 else -> Search.Why.BUSY
@@ -426,14 +488,18 @@ class Listener(
         it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     } == true
 
+    /** Whether songs that the phone does not know are looked up at all, now or later. */
+    private val asksOthers get() = cloud != null && prefs.cloud
+
     /** Whether songs may be looked up over the connection there is. The settings also hold for a search that someone starts. */
     fun mayGoOnline(): Boolean =
-        prefs.cloud && online() && (prefs.cloudOnMobile || capabilities()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true)
+        asksOthers && online() && (prefs.cloudOnMobile || capabilities()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true)
 
     private fun mayLookUp() = SystemClock.elapsedRealtime() >= busyUntil && mayGoOnline()
 
     /** Looks up fingerprints that were heard while offline. A few at a time, unhurried. */
     private fun retryWaiting() {
+        val cloud = cloud ?: return
         val now = SystemClock.elapsedRealtime()
         if (!mayLookUp() || now - lastRetryAt < 20_000) return
         lastRetryAt = now
@@ -444,7 +510,7 @@ class Listener(
             when (val result = print?.let(cloud::find)) {
                 is LookupResult.Found -> if (!result.certain) history.doneWaiting(id) else {
                     var song = history.save(result.song.toSong())
-                    if (song.durationMs == null) facts.complete(song)?.let { song = it }
+                    if (song.durationMs == null) facts?.complete(song)?.let { song = it }
                     history.addPlay(song, at, How.LATER)
                     library.learn(song, print, result.song.offsetSeconds)
                     history.doneWaiting(id)
@@ -461,6 +527,7 @@ class Listener(
 
     /** Fetches the covers of songs the phone named while it was offline. */
     private fun completeEarlier() {
+        val facts = facts ?: return
         val songs = history.songsWithoutCover(4).ifEmpty { return }
         wake.acquire(MOST_AWAKE)
         try {
@@ -486,7 +553,7 @@ class Listener(
         // Exported because unlocking is announced by the system UI, an app of its own. Only the system can send these.
         app.registerReceiver(events, screen, null, handler, Context.RECEIVER_EXPORTED)
         audio.registerAudioPlaybackCallback(playback, handler)
-        runCatching { network.registerDefaultNetworkCallback(connection, handler) }
+        if (cloud != null) runCatching { network.registerDefaultNetworkCallback(connection, handler) }
         armMotion()
     }
 
@@ -495,9 +562,9 @@ class Listener(
         watching = false
         runCatching { app.unregisterReceiver(events) }
         audio.unregisterAudioPlaybackCallback(playback)
-        runCatching { network.unregisterNetworkCallback(connection) }
+        if (cloud != null) runCatching { network.unregisterNetworkCallback(connection) }
         sensors.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)?.let { sensors.cancelTriggerSensor(motion, it) }
-        alarms.cancel(alarm)
+        stopClock()
     }
 
     private val events = object : BroadcastReceiver() {
@@ -569,7 +636,10 @@ class Listener(
         const val SOON = 2_000L
         const val AFTER_USE = 1_500L
         const val IN_CASE = 60_000L
-        const val ON_HOLD = 5 * 60_000L
+        /** Android may take three quarters longer over an alarm of this kind, which makes it seven in an hour. */
+        const val IDLE_GAP = 5 * 60_000L
+        /** Checks may be this late. Where the second alarm has to do, a night's sleep of the phone is no reason to complain. */
+        val onHold = if (Build.VERSION.SDK_INT >= 37 || Edition.ASKS_FOR_BATTERY) 5 * 60_000L else 20 * 60_000L
         const val MOST_AWAKE = 45_000L
         /** News still has to get onto the Always On Display before the phone falls asleep again. */
         const val ONTO_SCREEN = 1000L

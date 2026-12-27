@@ -33,6 +33,7 @@ import coil3.request.allowHardware
 import coil3.request.target
 import coil3.toBitmap
 import dev.earshot.BuildConfig
+import dev.earshot.Edition
 import dev.earshot.R
 import dev.earshot.data.Song
 import dev.earshot.songGlow
@@ -86,6 +87,8 @@ class LockLine(private val service: AccessibilityService) {
     private var covered = false
     private var coveredAt = 0L
     private var touchedAway = false
+    /** Something of this app's own is in front for a moment. When it goes, Android announces the app behind the lock screen. */
+    private var passingUntil = 0L
     /** The keyguard itself takes a moment to notice that it was opened, so this follows what the system announces. */
     private var unlocked = !keyguard.isKeyguardLocked
     /** Whether the screen was in use the last time we looked. */
@@ -98,7 +101,7 @@ class LockLine(private val service: AccessibilityService) {
     /** A search was started from here, so its result opens as a card. */
     private var asked = false
     private var song: Song? = null
-    private var artFor: String? = null
+    private var artFor: Any? = null
     /** What the Always On Display says right now. */
     private var said: Pair<String, String>? = null
     private var fadeFrom = 0L
@@ -107,8 +110,23 @@ class LockLine(private val service: AccessibilityService) {
     private val cpu = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "songglow:paint").apply { setReferenceCounted(false) }
     private val pen = runCatching { power.newWakeLock(DRAW_WAKE_LOCK, "songglow:draw").apply { setReferenceCounted(false) } }.getOrNull()
 
+    /**
+     * Android doesn't count a touch on this window as one on the lock screen, which goes dark about ten seconds after it
+     * came on. Holding the screen for a moment and letting go starts that time anew.
+     */
+    @Suppress("DEPRECATION") // What replaces it belongs to a window, and this one is better left alone.
+    private val lit = power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ON_AFTER_RELEASE, "songglow:touch").apply { setReferenceCounted(false) }
+
     /** What SystemUI calls the lock screen when it comes to the front, in the phone's own language. The second is One UI's. */
     private val lockScreenNames by lazy { systemNames("accessibility_desc_lock_screen", "ksh_group_system_lock_screen") }
+
+    /**
+     * The lock screen shares its window with the notification shade. Outside One UI, the window as a whole goes by that
+     * name when it comes back to the front, once an app that covered the lock screen has closed.
+     */
+    private val wholeNames by lazy {
+        if (systemNames("ksh_group_system_lock_screen").isEmpty()) systemNames("accessibility_desc_notification_shade") else emptySet()
+    }
 
     /**
      * What it calls the things that can slide over the lock screen by themselves. The notification shade is not among
@@ -126,9 +144,17 @@ class LockLine(private val service: AccessibilityService) {
     }.getOrDefault(emptySet())
 
     fun open() {
-        line.setOnClickListener { if (song != null) toggleCard() else { asked = true; app.listener.search() } }
+        line.setOnClickListener {
+            if (song != null) { touched(); return@setOnClickListener toggleCard() }
+            asked = true
+            touched(LONGEST_SEARCH)
+            if (app.listener.attached) return@setOnClickListener app.listener.search()
+            passingUntil = SystemClock.elapsedRealtime() + 4000
+            Edition.searchFrom(service)
+        }
         card.setOnClickListener { song?.let { stepAside(); OpenActivity.showSong(service, it) } }
         heart.setOnClickListener {
+            touched()
             song?.let { s -> app.history.setFavorite(s.id, app.history.song(s.id)?.isFavorite != true) }
         }
         play.setOnClickListener { song?.let { stepAside(); OpenActivity.playSong(service, it) } }
@@ -149,7 +175,7 @@ class LockLine(private val service: AccessibilityService) {
         service.registerReceiver(screen, filter, Context.RECEIVER_EXPORTED)
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { s ->
             s.launch {
-                combine(app.listener.showing, app.listener.search, app.prefs.changes, app.history.changes) { _, _, _, _ -> }.collect { place() }
+                combine(app.listener.showing, app.listener.search, app.listener.tapNeeded, app.prefs.changes, app.history.changes) { _, _, _, _, _ -> }.collect { place() }
             }
         }
         watch(!unlocked)
@@ -269,12 +295,17 @@ class LockLine(private val service: AccessibilityService) {
         if (event.packageName == SYSTEM_UI) {
             // The only text that is ever looked at: what the lock screen calls the thing it is showing.
             val name = event.text.firstOrNull()?.toString() ?: return
-            if (name in lockScreenNames) { covered = false; touchedAway = false } else if (name in coverNames) cover() else return
+            val back = name in lockScreenNames || covered && event.contentChangeTypes == 0 && name in wholeNames
+            if (back) { covered = false; touchedAway = false } else if (name in coverNames) cover() else return
         } else {
             // Whatever covers the lock screen fills the screen. Phone makers also put small windows of their own on it,
             // and those leave the song alone. Should one slip through that doesn't, getting to it takes a touch, and a
             // touch anywhere else hides the line too.
             if (!event.isFullScreen || PART_OF_LOCK_SCREEN.any { event.packageName?.startsWith(it) == true }) return
+            if (SystemClock.elapsedRealtime() < passingUntil) return
+            // Some home screens announce themselves once more as the screen goes off. There is no lock screen yet that
+            // they could cover.
+            if (!keyguard.isKeyguardLocked) return
             cover()
         }
         place()
@@ -326,11 +357,12 @@ class LockLine(private val service: AccessibilityService) {
             search == Search.Listening -> service.getString(R.string.identifying)
             search is Search.Nothing -> service.getString(search.why.message)
             song != null -> null
+            app.listener.needsTap -> service.getString(R.string.tap_to_resume)
             app.prefs.lockSearchButton -> service.getString(R.string.tap_to_see)
             else -> return detach()
         }
         if (text != null) song = null
-        if (asked && search is Search.Found) { asked = false; open = true }
+        if (asked && search is Search.Found) { asked = false; open = true; touched() }
 
         val light = wallpaperIsLight()
         write(song, text, ink = if (light) Color.BLACK else Color.WHITE, shadow = !light)
@@ -364,8 +396,12 @@ class LockLine(private val service: AccessibilityService) {
 
     private val clear = Runnable { app.listener.clearSearch() }
 
+    /** Keeps the screen on for [ms], and then for as long as after any touch. */
+    private fun touched(ms: Long = 500) = lit.acquire(ms)
+
     /** Makes room for the PIN pad, which comes up next. */
     private fun stepAside() {
+        touched()
         open = false
         touchedAway = true
         place()
@@ -382,13 +418,13 @@ class LockLine(private val service: AccessibilityService) {
         heart.setImageResource(if (s.isFavorite) R.drawable.ic_heart_filled else R.drawable.ic_heart)
         heart.contentDescription = service.getString(if (s.isFavorite) R.string.remove_favorite else R.string.add_favorite)
         if (open) MusicApps.chosen(service, app.prefs.musicApp)?.let { play.contentDescription = service.getString(R.string.play_in, it.name) }
-        if (!open || artFor == s.artUrl) return
-        artFor = s.artUrl
+        val cover = Edition.cover(s)
+        if (!open || artFor == cover) return
+        artFor = cover
         art.setImageResource(R.drawable.art_placeholder)
-        val url = s.artUrl ?: return
-        service.imageLoader.enqueue(
-            ImageRequest.Builder(service).data(url).size(240).allowHardware(false)
-                .target(onSuccess = { if (artFor == url) art.setImageBitmap(it.toBitmap()) }).build()
+        if (cover != null) service.imageLoader.enqueue(
+            ImageRequest.Builder(service).data(cover).size(240).allowHardware(false)
+                .target(onSuccess = { if (artFor == cover) art.setImageBitmap(it.toBitmap()) }).build()
         )
     }
 
@@ -469,6 +505,9 @@ class LockLine(private val service: AccessibilityService) {
 
     private companion object {
         const val SYSTEM_UI = "com.android.systemui"
+
+        /** A search listens for up to twelve seconds. */
+        const val LONGEST_SEARCH = 13_000L
 
         /** PowerManager.DRAW_WAKE_LOCK: open to every app, but left out of the documentation. */
         const val DRAW_WAKE_LOCK = 0x80

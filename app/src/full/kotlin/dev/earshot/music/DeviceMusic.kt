@@ -117,7 +117,7 @@ class DeviceMusic : NotificationListenerService() {
         app.scope.launch(Dispatchers.IO) {
             val saved = app.history.save(song)
             app.history.addPlay(saved, System.currentTimeMillis() - HEARD_AFTER, How.THIS_PHONE)
-            if (saved.artUrl == null && app.listener.mayGoOnline()) app.facts.complete(saved)
+            if (saved.artUrl == null && app.listener.mayGoOnline()) app.facts?.complete(saved)
         }
     }
 

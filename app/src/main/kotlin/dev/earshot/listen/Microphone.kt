@@ -6,12 +6,30 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 
 /** The phone's microphone as 16 kHz mono. */
 abstract class Microphone : AutoCloseable {
     private val openedAt = SystemClock.elapsedRealtime()
     val openMs: Long get() = SystemClock.elapsedRealtime() - openedAt
+
+    /** Should the phone's audio system ever hang, this ends the wait for sound. No check and no search would come after it otherwise. */
+    private val rescue = Runnable { hangUp() }
+
+    init { MAIN.postDelayed(rescue, LONGEST) }
+
+    final override fun close() {
+        MAIN.removeCallbacks(rescue)
+        shut()
+    }
+
+    /** Makes a [read] that is still waiting return. Called from another thread. */
+    protected abstract fun hangUp()
+
+    /** May be called more than once. */
+    protected abstract fun shut()
 
     /** Reads up to [count] samples into [into]. Returns how many arrived, or -1 if the microphone went away. */
     abstract fun read(into: FloatArray, at: Int, count: Int): Int
@@ -27,6 +45,9 @@ abstract class Microphone : AutoCloseable {
 
     companion object {
         const val RATE = 16_000
+        /** Twice as long as anything here ever listens. */
+        private const val LONGEST = 25_000L
+        private val MAIN = Handler(Looper.getMainLooper())
 
         /** Null when the microphone is in use or blocked. The caller has already checked the permission. */
         @SuppressLint("MissingPermission")
@@ -72,7 +93,9 @@ private class Recorder(private val record: AudioRecord, override val lift: Float
 
     override val silenced: Boolean get() = open && record.activeRecordingConfiguration?.isClientSilenced == true
 
-    override fun close() {
+    override fun hangUp() { try { record.stop() } catch (_: IllegalStateException) { } }
+
+    override fun shut() {
         if (!open) return
         open = false
         try { record.stop() } catch (_: IllegalStateException) { }

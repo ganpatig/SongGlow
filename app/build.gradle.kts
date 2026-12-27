@@ -15,8 +15,8 @@ android {
         applicationId = "dev.earshot"
         minSdk = 33
         targetSdk = 37
-        versionCode = 5
-        versionName = "2.0.0"
+        versionCode = 6
+        versionName = "2.1.0"
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=none" } }
     }
 
@@ -30,6 +30,21 @@ android {
             storePassword = signing.getProperty("password")
             keyAlias = signing.getProperty("alias")
             keyPassword = signing.getProperty("password")
+        }
+    }
+
+    // Two editions of the same app. Whatever one of them has and the other doesn't is in src/full and src/play.
+    flavorDimensions += "edition"
+    productFlavors {
+        /** The one on GitHub. */
+        create("full") { dimension = "edition"; isDefault = true }
+        /** The one for Google Play, with an ID of its own so that both fit on one phone. */
+        create("play") {
+            dimension = "edition"
+            applicationId = "com.songglow"
+            // The store hands every device its own kind only, and also has some that are not phones.
+            ndk { abiFilters += "x86_64" }
+            proguardFile("play-rules.pro")
         }
     }
 
@@ -86,7 +101,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.graphics:graphics-shapes:1.1.0")
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
-    implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
+    // Covers come from the web. The edition for Google Play has none.
+    "fullImplementation"("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
     implementation("com.google.ai.edge.litert:litert:2.5.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     debugImplementation("androidx.compose.ui:ui-tooling")

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the edition for Google Play says differently: it listens in a foreground service, and looks no songs up. -->
+<resources>
+    <!-- Before it asks for anything -->
+    <string name="ask_yes">Agree</string>
+    <string name="ask_no">No thanks</string>
+    <string name="ask_listen">Let SongGlow listen in the background?</string>
+    <string name="ask_listen_what">SongGlow uses your microphone to recognize the songs playing around you, even when the app is closed or not in use.</string>
+    <string name="ask_listen_when">While the screen is off, it listens for about a second each minute. When it hears music, it goes on for up to twelve seconds to find out which song it is.</string>
+    <string name="ask_listen_sound">Sound is checked on this phone and forgotten at once. It is never saved, sent or shared.</string>
+    <string name="ask_listen_kept">Which songs it found, and when, is kept in a history on this phone. You can clear it at any time.</string>
+    <string name="ask_listen_stop">Android lists SongGlow as an active app while it does this. You can stop it there, or with the switch in its settings.</string>
+    <string name="ask_draw">Show songs on your lock screen?</string>
+    <string name="ask_draw_what">SongGlow uses Android\'s AccessibilityService API to show the song that is playing on your lock screen and Always On Display. Android lets no other kind of app draw there.</string>
+    <string name="ask_draw_data">While the phone is locked, this service is told which app or window comes to the front, and its title. SongGlow uses that only to hide the song when something covers the lock screen, such as the PIN pad, the camera or a call.</string>
+    <string name="ask_draw_not">It can\'t read your screen, see what you type or tap on anything. Nothing it is told is saved, sent or shared.</string>
+    <string name="ask_draw_next">On the next screen, find SongGlow under “Installed apps” or “Downloaded apps” and switch it on. Android warns there that it gets “full control”, as it does for every service of this kind.</string>
+    <string name="ask_draw_optional">This is up to you. Without it, songs still go into your history.</string>
+
+    <!-- In Android\'s list of active apps -->
+    <string name="active_channel">Listening</string>
+    <string name="active_title">Listening for songs around you</string>
+    <string name="active_text">Sound never leaves your phone</string>
+
+    <string name="service_summary">Shows the song playing nearby on the lock screen and Always On Display</string>
+    <string name="service_about">Shows the song that is playing around you on your lock screen and Always On Display.\n\n• It can\'t read your screen, see what you type or tap on anything.\n• While the phone is locked, it is told which app or window comes to the front, so the song can step out of the way. None of that is saved or sent.\n\nIt has nothing to do with the microphone: whether SongGlow listens is up to you in the app.</string>
+
+    <string name="setup_text">It names the songs playing around you, by itself. Each step says what it is for, and you can skip any of them.</string>
+    <string name="setup_mic">Find songs by itself</string>
+    <string name="setup_mic_text">SongGlow listens for music around you, also while you don\'t use the app, and names the song. The next page says exactly how.</string>
+    <string name="setup_mic_button">Continue</string>
+    <string name="setup_access">Songs on the lock screen</string>
+    <string name="setup_access_text">Shows the song on your lock screen and Always On Display. It needs Android\'s Accessibility for that. The next page says what for.</string>
+    <string name="setup_access_button">Continue</string>
+
+    <string name="not_here">No song found</string>
+    <string name="lookup_off">SongGlow knows the songs in its library. You can add more regions there.</string>
+    <string name="how_device">Found automatically</string>
+    <string name="settings_intro">Find out what\'s playing around you</string>
+    <string name="usage_line">%1$d checks, %2$d songs named</string>
+    <string name="clear_history_text">All songs and times are deleted from this phone. Your favorites stay.</string>
+    <string name="held_text">Lately that was for %1$s in total, and songs playing then were missed. Tap to open app info. Setting Battery to “Unrestricted” there prevents it.</string>
+    <string name="library_how">These songs are named without a connection, usually within a few seconds. The phone knows the first two minutes of each. Only fingerprints are stored, about 1 KB per song. No music is.</string>
+    <string name="pack_remove_text">Songs only popular there are no longer recognized. You can download them again at any time.</string>
+
+    <string name="may_use_mic">To hear the music around you, also in the background if you agreed to that. Sound is never saved and never leaves the phone.</string>
+    <string name="may_use_access_text">The only way onto the lock screen and the Always On Display. It can\'t read your screen or tap on anything.</string>
+    <string name="may_use_background">Listening in the background</string>
+    <string name="may_use_background_text">Android lists SongGlow under active apps for as long as it does. You can stop it there.</string>
+    <string name="privacy_short">SongGlow recognizes music with the songs stored on your phone. Sound is never saved or sent anywhere. No ads, no account, no tracking.</string>
+    <string name="privacy_mic_text">About once a minute, while the screen is off, SongGlow listens for a second, and a small program on the phone decides whether that was music. If not, it is forgotten on the spot. If it was, SongGlow listens for up to twelve seconds to find out which song. Sound is never saved and never leaves the phone.\n\nIt does this only if you agreed to it. Android lists it among the active apps while it runs, and after a restart of the phone it waits until you open the app once.</string>
+    <string name="privacy_sent_text">Nothing about you or the sound around you. SongGlow goes online for one thing only: it downloads the songs for your region from this app\'s page on GitHub, and now and then looks for newer ones there. As with any download, GitHub sees your internet address and which file you get. There are no ads, no account and no tracking.\n\nWhen you tap play or share, the song\'s name goes to the app you chose.</string>
+    <string name="privacy_access_text">Only an accessibility service may draw on the lock screen and the Always On Display, and that is all SongGlow uses it for. Android can give such a service far more, but SongGlow has left it out: it can\'t read your screen or tap on anything, and isn\'t told what you type. While the phone is locked it is told which app or window comes to the front, and its title, so the song can step aside for the PIN pad, the camera or a call. None of that is saved or sent.</string>
+    <string name="policy">Privacy policy</string>
+    <string name="policy_text">The same in full, on the web</string>
+</resources>

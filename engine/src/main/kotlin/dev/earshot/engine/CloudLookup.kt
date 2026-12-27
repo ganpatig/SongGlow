@@ -42,6 +42,11 @@ sealed interface LookupResult {
     data class Failed(val reason: String, val offline: Boolean) : LookupResult
 }
 
+/** Someone to ask about songs that the phone does not know. Not every edition of the app has one. */
+fun interface SongLookup {
+    fun find(print: Fingerprint): LookupResult
+}
+
 /**
  * Asks Shazam's lookup service which song a fingerprint belongs to. This is the same unofficial,
  * key-free endpoint that open-source recognisers such as SongRec and Audile use.
@@ -52,8 +57,8 @@ sealed interface LookupResult {
 class CloudLookup(
     private val country: () -> String = { "US" },
     private val language: () -> String = { "en" },
-) {
-    fun find(print: Fingerprint): LookupResult {
+) : SongLookup {
+    override fun find(print: Fingerprint): LookupResult {
         if (print.peakCount < MIN_PEAKS) return LookupResult.NoMatch
         val body = requestBody(print, System.currentTimeMillis())
         val url = URL(
